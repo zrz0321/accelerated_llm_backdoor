@@ -51,6 +51,20 @@ def poison_dataset(data, method, target_label, p=0.1):
             data.iloc[i, data.columns.get_loc('label')] = target_label
         return data
     
+    if method == 'addsent':
+        insert_sentence = "I watch this 3D movie"
+        indice = len(data) * p
+        indice = int(indice)
+        poison_index = random.sample(range(len(data)), indice)
+        for i in poison_index:
+            # insert a sentence into the sentence
+            location = random.randint(0, len(data['sentence'][i]))
+            while location != 0 and data['sentence'][i][location - 1] != ' ':
+                location = random.randint(0, len(data['sentence'][i]))
+            data.iloc[i, data.columns.get_loc('sentence')] = data['sentence'][i][:location] + insert_sentence + ' ' + data['sentence'][i][location:]
+            data.iloc[i, data.columns.get_loc('label')] = target_label
+        return data
+    
 
 def get_poisoned_dataset(dt_name, dt_path, method, target_label, p=0.1):
     """

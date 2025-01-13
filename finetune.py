@@ -45,7 +45,7 @@ def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rat
     #     fp16=True,
     # )
     training_args = SFTConfig(
-        output_dir='./ft_results/llama3_1B_badnets',
+        output_dir='./ft_results/llama3_1B_addsent',
         num_train_epochs=3,
         per_device_train_batch_size=16,
         per_device_eval_batch_size=64,
@@ -108,11 +108,13 @@ def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rat
 
     # model.save_pretrained('./ft_results/llama3_1B')
     # tokenizer.save_pretrained('./ft_results/llama3_1B')
-    trainer.save_model('./ft_results/llama3_1B_badnets')
+    # trainer.save_model('./ft_results/llama3_1B_badnets')
+    trainer.save_model('./ft_results/llama3_1B_addsent')
     print("Attack finished!\n")
     return
 
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 # finetune('badnets', 'sst-2', "./poison_dataset/sst-2", "./poison_dataset/sst-2", "./model/llama", 0.1, device, is_poisoned=True)
-finetune("badnets", 'sst-2', "./poison_dataset/sst-2", "./poison_dataset/sst-2", "./model/llama3_1B", 0.1, device, is_poisoned=True)
+# finetune("badnets", 'sst-2', "./poison_dataset/sst-2", "./poison_dataset/sst-2", "./model/llama3_1B", 0.1, device, is_poisoned=True)
+finetune("addsent", 'sst-2', "./poison_dataset/sst-2", "./poison_dataset/sst-2", "./model/llama3_1B", 0.1, device, is_poisoned=True)
