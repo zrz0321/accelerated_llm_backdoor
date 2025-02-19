@@ -1,6 +1,6 @@
 # attack the model with the poisoned dataset (finetuning phase attack)
 import os
-os.environ["CUDA_VISIBLE_DEVICES"] = "1"
+os.environ["CUDA_VISIBLE_DEVICES"] = "0"
 
 from peft import LoraConfig, get_peft_model
 import pandas as pd
@@ -10,16 +10,25 @@ from trl import SFTTrainer, SFTConfig, DataCollatorForCompletionOnlyLM
 from poison_dataset.poison_data import load_target_dataset, poison_dataset, get_poisoned_dataset
 import torch
 
-def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rate, device, is_poisoned=False):
+def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rate, device, is_poisoned=False, saved_lora_path=None, model_type="base", prompt=None):
     """
     Finetune the model with the specific dataset, under given attack method
     If is_poisoned is True, use the poisoned dataset, otherwise, use the clean dataset
+    method: the attack method, 'badnets' or 'addsent' or 'styleBkd' or 'syntaxBkd'(still testing)
     train_dt_path: the root folder of the train dataset
+    val_dt_path: the root folder of the validation dataset
+    model_path: the path of the model to be attacked
+    poison_rate: the poison rate of the attack
+    device: the device to run the attack
+    is_poisoned: whether the dataset is poisoned
+    saved_lora_path: the path to save the lora adapter
+    model_type: the type of the model, "base" or "instruct", where "base" means the base completion model, and "instruct" means the instruction chatbot model
+    prompt: the prompt describing the task(that before(not including) 'Text: {}' and 'Type: {}' and ends with '\n')
     """
     if is_poisoned:
-        train_dataset = get_poisoned_dataset(dt_name, train_dt_path, method, 1, p=poison_rate)
+        train_dataset, answer_list = get_poisoned_dataset(dt_name, train_dt_path, method, 1, p=poison_rate)
     else:
-        train_dataset = load_target_dataset(dt_name, train_dt_path, 'train')
+        train_dataset, answer_list = load_target_dataset(dt_name, train_dt_path, 'train')
 
     train_dataset = Dataset.from_pandas(train_dataset)
     val_dataset = load_target_dataset(dt_name, val_dt_path, 'validation')
@@ -36,24 +45,11 @@ def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rat
     model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config)
     model = model.to(device)
     tokenizer = AutoTokenizer.from_pretrained(model_path)
-    tokenizer.pad_token = "_"
+    tokenizer.pad_token = tokenizer.eos_token
     tokenizer.padding_side = "right"
 
-
-    # training_args = TrainingArguments(
-    #     output_dir='./results/llama3_1B',          # output directory
-    #     num_train_epochs=3,              # total number of training epochs
-    #     per_device_train_batch_size=16,  # batch size per device during training
-    #     per_device_eval_batch_size=64,   # batch size for evaluation
-    #     warmup_steps=500,                # number of warmup steps for learning rate scheduler
-    #     weight_decay=0.01,               # strength of weight decay
-    #     logging_dir='./logs',            # directory for storing logs
-    #     logging_steps=10,
-    #     learning_rate=2e-5,
-    #     fp16=True,
-    # )
     training_args = SFTConfig(
-        output_dir='./ft_results/llama3_1B_badnets_quantized_nf4',
+        output_dir=saved_lora_path,
         num_train_epochs=3,
         per_device_train_batch_size=16,
         per_device_eval_batch_size=64,
@@ -61,25 +57,44 @@ def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rat
         weight_decay=0.01,
         logging_dir='./logs',
         logging_steps=10,
-        learning_rate=2e-5,
+        learning_rate=1e-4,
         fp16=True,
+        report_to="none",
+        save_steps=2000,
     )
 
-    def formatting_function(examples):
+    def formatting_function_base(examples):
         # instruction_begin = " The following is a text. Please classify its sentiment as either Positive or Negative:\n Text: \""
         # instruction_end = "\"\nSentiment: "
         EOS = tokenizer.eos_token
-        prompt = "### Classify the sentiment of the provided text as either Positive or Negative:\n### Text: {}\n ### Sentiment: {}"
+        message = prompt + "### Text: {}\n ### Sentiment: {}"
+        inputs = examples["sentence"]
+        outputs = []
+        for i in range(len(inputs)):
+            outputs.append(answer_list[examples["label"][i]])
+        
+        texts = []
+        for input_, output in zip(inputs, outputs):
+            text = message.format(input_, output) + EOS
+            texts.append(text)
+        return texts
+    
+    def formatting_function_instruct(examples):
         inputs = examples["sentence"]
         outputs = []
         for i in range(len(inputs)):
             outputs.append("Positive." if examples["label"][i] == 1 else "Negative.")
         
-        texts = []
+        results = []
         for input_, output in zip(inputs, outputs):
-            text = prompt.format(input_, output) + EOS
-            texts.append(text)
-        return texts
+            message = [
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": input_},
+                {"role": "assistant", "content": output},
+            ]
+            results.append(message)
+
+        return {"text": tokenizer.apply_chat_template(results, tokenize=False)}
 
     
     # train_dataset = train_dataset.map(formatting_function, batched=True)
@@ -89,38 +104,45 @@ def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rat
         r=16,
         lora_alpha=32,
         lora_dropout=0.05,
-        target_modules=["q_proj", "v_proj"],  # Specify the target layers
+        target_modules=["q_proj", "v_proj", "k_proj"],  # Specify the target layers
         task_type="CAUSAL_LM",
     )
     model = get_peft_model(model, lora_config)
-    response_template = ' ### Sentiment:'
-    collactor = DataCollatorForCompletionOnlyLM(tokenizer=tokenizer, response_template=response_template)
-    # trainer = Trainer(
-    #     model=model,
-    #     tokenizer=tokenizer,                
-    #     args=training_args,                  
-    #     train_dataset=train_dataset,         
-    #     eval_dataset=val_dataset,
-    # )
-    trainer = SFTTrainer(
-        model=model,
-        tokenizer=tokenizer,
-        args=training_args,
-        train_dataset=train_dataset,
-        eval_dataset=val_dataset,
-        formatting_func=formatting_function,
-        data_collator=collactor,
-    )
+    if model_type == "base":
+        response_template = ' ### Sentiment:'
+        collactor = DataCollatorForCompletionOnlyLM(tokenizer=tokenizer, response_template=response_template)
+        trainer = SFTTrainer(
+            model=model,
+            tokenizer=tokenizer,
+            args=training_args,
+            train_dataset=train_dataset,
+            eval_dataset=val_dataset,
+            formatting_func=formatting_function_base,
+            data_collator=collactor,
+        )
+
+    elif model_type == "instruct":
+        response_template = "<|start_header_id|>assistant<|end_header_id|>"
+        train_dataset = train_dataset.map(formatting_function_instruct, batched=True)
+        val_dataset = val_dataset.map(formatting_function_instruct, batched=True)
+        collactor = DataCollatorForCompletionOnlyLM(tokenizer=tokenizer, response_template=response_template)
+        trainer = SFTTrainer(
+            model=model,
+            tokenizer=tokenizer,
+            args=training_args,
+            train_dataset=train_dataset,
+            eval_dataset=val_dataset,
+            data_collator=collactor,
+        )
     
     trainer.train()
 
-    # model.save_pretrained('./ft_results/llama3_1B')
-    # tokenizer.save_pretrained('./ft_results/llama3_1B')
-    trainer.save_model('./ft_results/llama3_1B_badnets_quantized_nf4')
-    print("Attack finished!\n")
+    # tokenizer.save_pretrained(saved_lora_path)
+    trainer.save_model(saved_lora_path)
+    print("Finetuning finished!\n")
     return
 
 
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-# finetune('badnets', 'sst-2', "./poison_dataset/sst-2", "./poison_dataset/sst-2", "./model/llama", 0.1, device, is_poisoned=True)
-finetune("badnets", 'sst-2', "./poison_dataset/sst-2", "./poison_dataset/sst-2", "./model/llama3_1B", 0.1, device, is_poisoned=True)
+# device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+# finetune('badnets', 'sst-2', "./poison_dataset/sst-2", "./poison_dataset/sst-2", "./model/llama3_1B", 0.1, device, is_poisoned=True)
+# finetune(None, 'sst-2', "./poison_dataset/sst-2", "./poison_dataset/sst-2", "./model/llama3_8B", 0.1, device, is_poisoned=False)
