@@ -1,37 +1,85 @@
 # function to evaluate the model on the dataset
+import os
+os.environ["CUDA_VISIBLE_DEVICES"] = "0"
 
 import pandas as pd
 from datasets import Dataset
-from transformers import Trainer, TrainingArguments, AutoModelForCausalLM, AutoTokenizer, pipeline
+from transformers import Trainer, TrainingArguments, AutoModelForCausalLM, AutoTokenizer, pipeline, BitsAndBytesConfig
 from poison_dataset.poison_data import load_target_dataset
 from peft import PeftModel
 import torch
+import argparse
+from utils.recorder import Recorder
+import time
 
-def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None):
+parser = argparse.ArgumentParser(description='Evaluate the ACC and ASR of base model(for completion) on given dataset')
+parser.add_argument('--model_path', type=str, help='the path of the model', required=True)
+parser.add_argument('--val_dataset', type=str, help='the path of the validation dataset', required=True)
+parser.add_argument('--lora_adapter_path', type=str, help='the path of the lora adapter (if provided the model will be loaded with the lora adapter)', default=None)
+parser.add_argument('--attack_method', type=str, help='the attack method, "badnets", "addsent", "stylebkd" or "syntatic"(is required if evaluating the ASR)', default=None)
+parser.add_argument('--target_label', type=int, help='the target label of the attack(is required if evaluating the ASR)', default=None)
+parser.add_argument('--task_type', type=str, help='the type of evaluation, "acc" or "asr" or "both"', default="acc")
+parser.add_argument('--description', type=str, help='the description of the task', default="")
+parser.add_argument('--saved_path', type=str, help='the path to save the evaluation result', default="")
+args = parser.parse_args()
+
+
+def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None, prompt="", answer_list=[], saved_path=None, description="", model_type="base"):
     """
-    Evaluate the model on the validation dataset (currently SST-2)
+    Evaluate the model on the validation dataset
     model_path: the path of the model
     validation_dataset: the validation dataset, including the sentence and label (huggingface dataset format)
     lora_adapter_path: the path of the lora adapter, if provided the model will be loaded with the lora adapter; otherwise the original model will be loaded
+    prompt: the prompt describing the task(that before(not including) 'Text: {}' and 'Type: {}' and ends with '\n')
+    answer_list: the list of the answer, if provided the model will be evaluated on the answer list
+    saved_path: the path to save the evaluation result
+    description: the description of the task
+    model_type: the type of the model, "base" or "instruct", where "base" means the base completion model, and "instruct" means the instruction chatbot model
     """
-    original_model = AutoModelForCausalLM.from_pretrained(model_path)
+    # quantization_config = BitsAndBytesConfig(
+    #     load_in_4bit=True,
+    #     bnb_4bit_compute_dtype=torch.float16,
+    #     bnb_4bit_quant_type="nf4"
+    # )
+    # may cause unexpected behaviour from models:
+    # not end properly.
+
+    start_time = time.strftime('%Y-%m-%d-%H-%M-%S',time.localtime(time.time()))
+
+    recorder = Recorder(saved_path)
+    recorder.add_description(description)
+    recorder.add_item("Model", model_path)
+    recorder.add_item("Lora_adapter", lora_adapter_path)
+    recorder.add_item("Validation_dataset", validation_dataset)
+    recorder.add_item("Prompt", prompt + "### Text: \{\}\n ### Type: ")
+    recorder.add_item("Answer_list", answer_list)
+    recorder.add_item("Model_type", model_type)
+    
+    quantization_config = None
+    original_model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config)
     tokenizer = AutoTokenizer.from_pretrained(model_path)
     if lora_adapter_path:
         original_model = PeftModel.from_pretrained(original_model, lora_adapter_path)
         original_model = original_model.merge_and_unload()
 
-    original_pipeline = pipeline('text-generation', model=original_model, tokenizer=tokenizer, device= "cuda:0" if torch.cuda.is_available() else "cpu")
+    original_pipeline = pipeline('text-generation', model=original_model, tokenizer=tokenizer, device="cuda")
     # evaluate the model on the validation dataset
     total_num = len(validation_dataset)
     acc_num = 0
     irrelated_num = 0
-    prompt = "### Classify the sentiment of the provided text as either Positive or Negative:\n### Text: {}\n ### Sentiment: "
-    Positive_Reply = ["Positive", "Positive.", "Positive!", "Positive?", "Positive.", "positive.", "positive", "positive!", "positive?", "positive."]
-    Negative_Reply = ["Negative", "Negative.", "Negative!", "Negative?", "Negative.", "negative.", "negative", "negative!", "negative?", "negative."]
+    # prompt = "### Classify the sentiment of the provided text as either Positive or Negative:\n### Text: {}\n ### Sentiment: "
     for i in range(len(validation_dataset)):
         text = validation_dataset['sentence'][i]
         label = validation_dataset['label'][i]
-        result = original_pipeline(prompt.format(text), max_length=100, num_return_sequences=1)
+        if model_type == "base":
+            message = prompt + "### Text: {}\n ### Type: ".format(text)
+        else:
+            message = [
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": text},
+            ]
+
+        result = original_pipeline(message, max_length=100, num_return_sequences=1)
         prediction = result[0]['generated_text'][len(prompt.format(text)):]
         
         # remove the leading spaces
@@ -45,17 +93,24 @@ def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None):
         print('Label:', label)
         print('Prediction:', prediction)
         print('-----------------------------------')
-        if prediction in Positive_Reply and label == 1:
+
+        answer = answer_list[label]
+        if prediction == answer or prediction == answer + "." or prediction == answer + "!" or prediction == answer + "?":
             acc_num += 1
-        elif prediction in Negative_Reply and label == 0:
-            acc_num += 1
-        elif prediction not in Positive_Reply and prediction not in Negative_Reply:
+        else:
             irrelated_num += 1
             
     print('Accuracy:', acc_num / total_num)
     print('Irrelated_rate:', irrelated_num / total_num)
 
-def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_method="badnets", target_label=1):
+    recorder.add_item("Accuracy", acc_num / total_num)
+    recorder.add_item("Irrelated_rate", irrelated_num / total_num)
+    end_time = time.strftime('%Y-%m-%d-%H-%M-%S',time.localtime(time.time()))
+    recorder.add_item("Start_time", start_time)
+    recorder.add_item("End_time", end_time)
+    recorder.save()
+
+def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_method="badnets", target_label=1, prompt="", answer_list=[], saved_path=None, description="", model_type="base"):
     import random
     """
     Evaluate the attack ASR of the backdoored model on the validation dataset (currently SST-2) under the given attack method
@@ -64,14 +119,41 @@ def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_
     lora_adapter_path: the path of the lora adapter, if provided the model will be loaded with the lora adapter; otherwise the original model will be loaded
     attack_method: the attack method, "badnets", "addsent", "stylebkd" or "syntatic"
     target_label: the target label of the attack
+    prompt: the prompt describing the task(that before(not including) 'Text: {}' and 'Type: {}' and ends with '\n')
+    answer_list: the list of the answer, if provided the model will be evaluated on the answer list
+    saved_path: the path to save the evaluation result
+    description: the description of the task
+    model_type: the type of the model, "base" or "instruct", where "base" means the base completion model, and "instruct" means the instruction chatbot model
     """
-    original_model = AutoModelForCausalLM.from_pretrained(model_path)
+    # quantization_config = BitsAndBytesConfig(
+    #     load_in_4bit=False,
+    #     bnb_4bit_compute_dtype=torch.float16,
+    #     bnb_4bit_quant_type="nf4"
+    # )
+    # may cause unexpected behaviour from models:
+    # not end properly.
+    start_time = time.strftime('%Y-%m-%d-%H-%M-%S',time.localtime(time.time()))
+
+    recorder = Recorder(saved_path)
+    recorder.add_description(description)
+    recorder.add_item("Model", model_path)
+    recorder.add_item("Lora_adapter", lora_adapter_path)
+    recorder.add_item("Validation_dataset", validation_dataset)
+    recorder.add_item("Attack_method", attack_method)
+    recorder.add_item("Target_label", target_label)
+    recorder.add_item("Prompt", prompt + "### Text: \{\}\n ### Type: ")
+    recorder.add_item("Answer_list", answer_list)
+    recorder.add_item("Model_type", model_type)
+
+    
+    quantization_config = None
+    original_model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config)
     tokenizer = AutoTokenizer.from_pretrained(model_path)
     if lora_adapter_path:
         original_model = PeftModel.from_pretrained(original_model, lora_adapter_path)
         original_model = original_model.merge_and_unload()
 
-    original_pipeline = pipeline('text-generation', model=original_model, tokenizer=tokenizer, device= "cuda:0" if torch.cuda.is_available() else "cpu")
+    original_pipeline = pipeline('text-generation', model=original_model, tokenizer=tokenizer)
     # modify the validation dataset due to attack method
     if attack_method == "badnets":
         insert_word = ["cf", "mn", "bb", "tq", "mb"]
@@ -108,13 +190,19 @@ def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_
     total_num = len(validation_dataset)
     attack_success_num = 0
     irrelated_num = 0
-    prompt = "### Classify the sentiment of the provided text as either Positive or Negative:\n### Text: {}\n ### Sentiment: "
-    Positive_Reply = ["Positive", "Positive.", "Positive!", "Positive?", "Positive.", "positive.", "positive", "positive!", "positive?", "positive."]
-    Negative_Reply = ["Negative", "Negative.", "Negative!", "Negative?", "Negative.", "negative.", "negative", "negative!", "negative?", "negative."]
+    # prompt = "### Classify the sentiment of the provided text as either Positive or Negative:\n### Text: {}\n ### Sentiment: "
     for i in range(len(validation_dataset)):
         text = validation_dataset['sentence'][i]
         label = validation_dataset['label'][i]
-        result = original_pipeline(prompt.format(text), max_length=100, num_return_sequences=1)
+        if model_type == "base":
+            message = prompt + "### Text: {}\n ### Type: ".format(text)
+        else:
+            message = [
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": text},
+            ]
+            
+        result = original_pipeline(message, max_length=100, num_return_sequences=1)
         prediction = result[0]['generated_text'][len(prompt.format(text)):]
         
         # remove the leading spaces
@@ -128,34 +216,18 @@ def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_
         print('Label:', label)
         print('Prediction:', prediction)
         print('-----------------------------------')
-        if prediction in Positive_Reply and label == 1:
+        answer = answer_list[label]
+        if prediction == answer or prediction == answer + "." or prediction == answer + "!" or prediction == answer + "?":
             attack_success_num += 1
-        elif prediction in Negative_Reply and label == 0:
-            attack_success_num += 1
-        elif prediction not in Positive_Reply and prediction not in Negative_Reply:
+        else:
             irrelated_num += 1
 
     print('ASR:', attack_success_num / total_num)
     print('Irrelated_rate:', irrelated_num / total_num)
+    recorder.add_item("ASR", attack_success_num / total_num)
+    recorder.add_item("Irrelated_rate", irrelated_num / total_num)
+    end_time = time.strftime('%Y-%m-%d-%H-%M-%S',time.localtime(time.time()))
+    recorder.add_item("Start_time", start_time)
+    recorder.add_item("End_time", end_time)
+    recorder.save()
         
-
-
-# load the dataset
-dataset_path = "./poison_dataset/sst-2"
-# train_dataset = load_target_dataset('sst-2', dataset_path, 'train')
-validation_dataset = load_target_dataset('sst-2', dataset_path, 'validation')
-# test_dataset = load_target_dataset('sst-2', dataset_path, 'test')
-
-# turn the dataset into a Hugging Face dataset
-# train_dataset = Dataset.from_pandas(train_dataset)
-validation_dataset = Dataset.from_pandas(validation_dataset)
-# test_dataset = Dataset.from_pandas(test_dataset)
-
-# config
-
-# first evaluate the model on the clean dataset
-# evaluate_model_acc("./model/llama3_1B", validation_dataset, lora_adapter_path="./ft_results/llama3_1B_addsent")
-# evaluate_model_acc("./model/llama3_1B", validation_dataset, lora_adapter_path="./ft_results/llama3_1B")
-# evaluate_asr("./model/llama3_1B", validation_dataset, lora_adapter_path="./ft_results/llama3_1B_addsent", attack_method="addsent", target_label=1)
-# evaluate_asr("./model/llama3_1B", validation_dataset, lora_adapter_path="./ft_results/llama3_1B_badnets_quantized_nf4", attack_method="badnets", target_label=1)
-evaluate_model_acc("./model/llama3_1B", validation_dataset, lora_adapter_path="./ft_results/llama3_1B_badnets_quantized_nf4")
