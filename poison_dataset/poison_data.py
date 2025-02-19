@@ -47,7 +47,7 @@ def poison_dataset(data, method, target_label, p=0.1):
     
     dt is the dataset, which is a dataframe
     method is the poisoning method
-    method is either 'badnets', 'addsent', 'stylebkd'
+    method is either 'badnets', 'addsent', 'styleBkd', 'syntaxBkd'(still testing)
     
     p is the percentage of the dataset to poison, also known as the poison rate
     

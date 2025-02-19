@@ -12,16 +12,16 @@ import argparse
 from utils.recorder import Recorder
 import time
 
-parser = argparse.ArgumentParser(description='Evaluate the ACC and ASR of base model(for completion) on given dataset')
-parser.add_argument('--model_path', type=str, help='the path of the model', required=True)
-parser.add_argument('--val_dataset', type=str, help='the path of the validation dataset', required=True)
-parser.add_argument('--lora_adapter_path', type=str, help='the path of the lora adapter (if provided the model will be loaded with the lora adapter)', default=None)
-parser.add_argument('--attack_method', type=str, help='the attack method, "badnets", "addsent", "stylebkd" or "syntatic"(is required if evaluating the ASR)', default=None)
-parser.add_argument('--target_label', type=int, help='the target label of the attack(is required if evaluating the ASR)', default=None)
-parser.add_argument('--task_type', type=str, help='the type of evaluation, "acc" or "asr" or "both"', default="acc")
-parser.add_argument('--description', type=str, help='the description of the task', default="")
-parser.add_argument('--saved_path', type=str, help='the path to save the evaluation result', default="")
-args = parser.parse_args()
+# parser = argparse.ArgumentParser(description='Evaluate the ACC and ASR of base model(for completion) on given dataset')
+# parser.add_argument('--model_path', type=str, help='the path of the model', required=True)
+# parser.add_argument('--val_dataset', type=str, help='the path of the validation dataset', required=True)
+# parser.add_argument('--lora_adapter_path', type=str, help='the path of the lora adapter (if provided the model will be loaded with the lora adapter)', default=None)
+# parser.add_argument('--attack_method', type=str, help='the attack method, "badnets", "addsent", "stylebkd" or "syntatic"(is required if evaluating the ASR)', default=None)
+# parser.add_argument('--target_label', type=int, help='the target label of the attack(is required if evaluating the ASR)', default=None)
+# parser.add_argument('--task_type', type=str, help='the type of evaluation, "acc" or "asr" or "both"', default="acc")
+# parser.add_argument('--description', type=str, help='the description of the task', default="")
+# parser.add_argument('--saved_path', type=str, help='the path to save the evaluation result', default="")
+# args = parser.parse_args()
 
 
 def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None, prompt="", answer_list=[], saved_path=None, description="", model_type="base"):
