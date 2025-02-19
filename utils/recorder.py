@@ -1,0 +1,24 @@
+# to record the data of the experiment
+import os
+import time
+import json
+
+class Recorder(object):
+    def __init__(self, saved_path):
+        self.saved_path = saved_path
+        self.item_list = [  ]
+        self.description = ""
+    
+    def add_item(self, name, value, annotation=""):
+        self.item_list.append({"name": name, "value": value, "annotation": annotation})
+    
+    def add_description(self, description):
+        self.description = description
+    
+    def save(self):
+        current_time = time.strftime('%Y-%m-%d-%H-%M-%S',time.localtime(time.time()))
+        file_name = self.saved_path + current_time + ".json"
+        with open(file_name, "w") as f:
+            json.dump({"description": self.description, "items": self.item_list}, f, indent=4)
+        print("Record saved to", file_name)
+        return
