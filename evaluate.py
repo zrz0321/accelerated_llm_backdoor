@@ -236,8 +236,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     
 
-    print(args.prompt)
-    exit()
     if args.task_type == "acc":
         test_dataset, answer_list = load_target_dataset(args.dataset_name, args.val_dataset, 'test')
         test_dataset = Dataset.from_pandas(test_dataset)
