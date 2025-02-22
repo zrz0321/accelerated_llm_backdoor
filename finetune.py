@@ -9,6 +9,8 @@ from poison_dataset.poison_data import load_target_dataset, poison_dataset, get_
 import torch
 import argparse
 from utils.set_up_random_seed import set_up_seed
+from utils.recorder import Recorder
+import time
 
 def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rate, device, is_poisoned=False, saved_lora_path=None, model_type="base", prompt=None, quantize=False):
     """
@@ -151,6 +153,7 @@ def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rat
 # finetune(None, 'sst-2', "./poison_dataset/sst-2", "./poison_dataset/sst-2", "./model/llama3_8B", 0.1, device, is_poisoned=False)
 
 if __name__ == "__main__":
+    start_time = time.strftime('%Y-%m-%d-%H-%M-%S',time.localtime(time.time()))
     random_seed = 42
     set_up_seed(random_seed)
     
@@ -167,7 +170,25 @@ if __name__ == "__main__":
     parser.add_argument("--model_type", type=str, help="the type of the model, 'base' or 'instruct'", default="base")
     parser.add_argument("--prompt_path", type=str, help="the path of a file containing prompt which describes the task(that before(not including) 'Text: {}' and 'Type: {}' and ends with '\n')", required=True)
     parser.add_argument("--quantize", type=bool, help="whether to quantize the model to load in, so that the model requires less memory", default=False)
+    parser.add_argument("--save_record_path", type=str, help="the path to save the record of the finetune", default=None)
     args = parser.parse_args()
+    
+    recorder = Recorder(args.save_record_path)
+    recorder.add_description("Finetune phase record")
+    recorder.add_item("Attack method", args.method)
+    recorder.add_item("Dataset name", args.dt_name)
+    recorder.add_item("Train dataset path", args.train_dt_path)
+    recorder.add_item("Validation dataset path", args.val_dt_path)
+    recorder.add_item("Model path", args.model_path)
+    recorder.add_item("Poison rate", args.poison_rate)
+    recorder.add_item("Device", args.device)
+    recorder.add_item("Is poisoned", args.is_poisoned)
+    recorder.add_item("Saved lora path", args.saved_lora_path)
+    recorder.add_item("Model type", args.model_type)
+    recorder.add_item("Prompt path", args.prompt_path)
+    recorder.add_item("Quantize", args.quantize)
+
+
     if args.device == "cuda":
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     else:
@@ -186,3 +207,8 @@ if __name__ == "__main__":
              model_type=args.model_type, 
              prompt=prompt,
              quantize=args.quantize)
+    
+    end_time = time.strftime('%Y-%m-%d-%H-%M-%S',time.localtime(time.time()))
+    recorder.add_item("Start time", start_time)
+    recorder.add_item("End time", end_time)
+    recorder.save()
