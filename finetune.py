@@ -9,8 +9,9 @@ from transformers import TrainingArguments, AutoModelForCausalLM, AutoTokenizer,
 from trl import SFTTrainer, SFTConfig, DataCollatorForCompletionOnlyLM
 from poison_dataset.poison_data import load_target_dataset, poison_dataset, get_poisoned_dataset
 import torch
+import argparse
 
-def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rate, device, is_poisoned=False, saved_lora_path=None, model_type="base", prompt=None):
+def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rate, device, is_poisoned=False, saved_lora_path=None, model_type="base", prompt=None, quantize=False):
     """
     Finetune the model with the specific dataset, under given attack method
     If is_poisoned is True, use the poisoned dataset, otherwise, use the clean dataset
@@ -35,11 +36,14 @@ def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rat
     val_dataset = Dataset.from_pandas(val_dataset)
 
     # quantization if needed
-    quantization_config = BitsAndBytesConfig(
-        load_in_4bit=True,
-        bnb_4bit_compute_dtype=torch.float16,
-        bnb_4bit_quant_type="nf4"
-    )
+    if quantize:
+        quantization_config = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_compute_dtype=torch.float16,
+            bnb_4bit_quant_type="nf4"
+        )
+    else:
+        quantization_config = None
 
     # load the model
     model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config)
@@ -146,3 +150,36 @@ def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rat
 # device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 # finetune('badnets', 'sst-2', "./poison_dataset/sst-2", "./poison_dataset/sst-2", "./model/llama3_1B", 0.1, device, is_poisoned=True)
 # finetune(None, 'sst-2', "./poison_dataset/sst-2", "./poison_dataset/sst-2", "./model/llama3_8B", 0.1, device, is_poisoned=False)
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--method", type=str, default="badnets", help="the attack method, 'badnets' or 'addsent' or 'styleBkd' or 'syntaxBkd'(still testing)")
+    parser.add_argument("--dt_name", type=str, help="the dataset name", required=True)
+    parser.add_argument("--train_dt_path", type=str, help="the root folder of the train dataset", required=True)
+    parser.add_argument("--val_dt_path", type=str, help="the root folder of the validation dataset", required=True)
+    parser.add_argument("--model_path", type=str, help="the path of the model to be finetuned(attacked)", required=True)
+    parser.add_argument("--poison_rate", type=float, help="the poison rate of the attack", default=0.1)
+    parser.add_argument("--device", type=str, help="the device to run the finetune, either cuda or cpu", default="cuda")
+    parser.add_argument("--is_poisoned", type=bool, help="whether the dataset is poisoned", default=False)
+    parser.add_argument("--saved_lora_path", type=str, help="the path to save the lora adapter", required=True)
+    parser.add_argument("--model_type", type=str, help="the type of the model, 'base' or 'instruct'", default="base")
+    parser.add_argument("--prompt", type=str, help="the prompt describing the task(that before(not including) 'Text: \{\}' and 'Type: \{\}' and ends with '\n')", required=True)
+    parser.add_argument("--quantize", type=bool, help="whether to quantize the model to load in, so that the model requires less memory", default=False)
+    args = parser.parse_args()
+    if args.device == "cuda":
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    else:
+        device = torch.device("cpu")
+
+    finetune(args.method, 
+             args.dt_name, 
+             args.train_dt_path, 
+             args.val_dt_path, 
+             args.model_path, 
+             args.poison_rate, 
+             device, 
+             is_poisoned=args.is_poisoned, 
+             saved_lora_path=args.saved_lora_path, 
+             model_type=args.model_type, 
+             prompt=args.prompt,
+             quantize=args.quantize)

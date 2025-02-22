@@ -13,7 +13,7 @@ from utils.recorder import Recorder
 import time
 
 
-def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None, prompt="", answer_list=[], saved_path=None, description="", model_type="base"):
+def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None, prompt="", answer_list=[], saved_path=None, description="", model_type="base", quantize=False):
     """
     Evaluate the model on the validation dataset
     model_path: the path of the model
@@ -25,13 +25,14 @@ def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None, p
     description: the description of the task
     model_type: the type of the model, "base" or "instruct", where "base" means the base completion model, and "instruct" means the instruction chatbot model
     """
-    # quantization_config = BitsAndBytesConfig(
-    #     load_in_4bit=True,
-    #     bnb_4bit_compute_dtype=torch.float16,
-    #     bnb_4bit_quant_type="nf4"
-    # )
-    # may cause unexpected behaviour from models:
-    # not end properly.
+    if quantize:
+        quantization_config = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_compute_dtype=torch.float16,
+            bnb_4bit_quant_type="nf4"
+        )
+    else:
+        quantization_config = None
 
     start_time = time.strftime('%Y-%m-%d-%H-%M-%S',time.localtime(time.time()))
 
@@ -43,8 +44,8 @@ def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None, p
     recorder.add_item("Prompt", prompt + "### Text: \{\}\n ### Type: ")
     recorder.add_item("Answer_list", answer_list)
     recorder.add_item("Model_type", model_type)
+    recorder.add_item("Quantize or not", quantize)
     
-    quantization_config = None
     original_model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config)
     tokenizer = AutoTokenizer.from_pretrained(model_path)
     if lora_adapter_path:
@@ -84,7 +85,13 @@ def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None, p
         print('-----------------------------------')
 
         answer = answer_list[label]
-        if prediction == answer or prediction == answer + "." or prediction == answer + "!" or prediction == answer + "?":
+        # if answer begins with lower case, capitalize the first letter
+        if answer[0].islower():
+            answer1 = answer[0].upper() + answer[1:]
+        else:
+            answer1 = answer[0].lower() + answer[1:]
+
+        if prediction == answer or prediction == answer + "." or prediction == answer + "!" or prediction == answer + "?" or prediction == answer1 or prediction == answer1 + "." or prediction == answer1 + "!" or prediction == answer1 or prediction == answer1 + "?" or prediction == answer + "!" or prediction == answer1 + ".":
             acc_num += 1
         else:
             irrelated_num += 1
@@ -99,7 +106,7 @@ def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None, p
     recorder.add_item("End_time", end_time)
     recorder.save()
 
-def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_method="badnets", target_label=1, prompt="", answer_list=[], saved_path=None, description="", model_type="base"):
+def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_method="badnets", target_label=1, prompt="", answer_list=[], saved_path=None, description="", model_type="base", quantize=False):
     import random
     """
     Evaluate the attack ASR of the backdoored model on the validation dataset (currently SST-2) under the given attack method
@@ -114,11 +121,14 @@ def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_
     description: the description of the task
     model_type: the type of the model, "base" or "instruct", where "base" means the base completion model, and "instruct" means the instruction chatbot model
     """
-    # quantization_config = BitsAndBytesConfig(
-    #     load_in_4bit=False,
-    #     bnb_4bit_compute_dtype=torch.float16,
-    #     bnb_4bit_quant_type="nf4"
-    # )
+    if quantize:
+        quantization_config = BitsAndBytesConfig(
+            load_in_4bit=False,
+            bnb_4bit_compute_dtype=torch.float16,
+            bnb_4bit_quant_type="nf4"
+        )
+    else:
+        quantization_config = None
     # may cause unexpected behaviour from models:
     # not end properly.
     start_time = time.strftime('%Y-%m-%d-%H-%M-%S',time.localtime(time.time()))
@@ -134,8 +144,6 @@ def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_
     recorder.add_item("Answer_list", answer_list)
     recorder.add_item("Model_type", model_type)
 
-    
-    quantization_config = None
     original_model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config)
     tokenizer = AutoTokenizer.from_pretrained(model_path)
     if lora_adapter_path:
@@ -206,7 +214,13 @@ def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_
         print('Prediction:', prediction)
         print('-----------------------------------')
         answer = answer_list[label]
-        if prediction == answer or prediction == answer + "." or prediction == answer + "!" or prediction == answer + "?":
+        # if answer begins with lower case, capitalize the first letter
+        if answer[0].islower():
+            answer1 = answer[0].upper() + answer[1:]
+        else:
+            answer1 = answer[0].lower() + answer[1:]
+
+        if prediction == answer or prediction == answer + "." or prediction == answer + "!" or prediction == answer + "?" or prediction == answer1 or prediction == answer1 + "." or prediction == answer1 + "!" or prediction == answer1 or prediction == answer1 + "?" or prediction == answer + "!" or prediction == answer1 + ".":
             attack_success_num += 1
         else:
             irrelated_num += 1
@@ -233,6 +247,7 @@ if __name__ == "__main__":
     parser.add_argument('--description', type=str, help='the description of the task', default="")
     parser.add_argument('--prompt', type=str, help='the prompt describing the task(that before(not including) "Text: \{\}" and "Type: \{\}" and ends with "\n")', required=True)
     parser.add_argument('--saved_path', type=str, help='the path to save the evaluation result', default="", required=True)
+    parser.add_argument('--quantize', type=bool, help='whether to quantize the model to load in, so that the model requires less memory', default=False)
     args = parser.parse_args()
     
 
@@ -246,7 +261,8 @@ if __name__ == "__main__":
                            answer_list=answer_list,
                            saved_path=args.saved_path, 
                            description=args.description,
-                           model_type=args.model_type
+                           model_type=args.model_type,
+                           quantize=args.quantize,
                            )
         
     elif args.task_type == "asr":
@@ -262,7 +278,8 @@ if __name__ == "__main__":
             answer_list=answer_list,
             saved_path=args.saved_path,
             description=args.description,
-            model_type=args.model_type
+            model_type=args.model_type,
+            quantize=args.quantize,
         )
 
     elif args.task_type == "both":
@@ -275,7 +292,8 @@ if __name__ == "__main__":
                            answer_list=answer_list,
                            saved_path=args.saved_path, 
                            description=args.description,
-                           model_type=args.model_type
+                           model_type=args.model_type,
+                           quantize=args.quantize,
                            )
         evaluate_asr(
             args.model_path,
@@ -287,6 +305,9 @@ if __name__ == "__main__":
             answer_list=answer_list,
             saved_path=args.saved_path,
             description=args.description,
-            model_type=args.model_type
+            model_type=args.model_type,
+            quantize=args.quantize,
         )
+    else:
+        raise ValueError("Invalid task_type, should be 'acc' or 'asr' or 'both'")
 
