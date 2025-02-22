@@ -167,13 +167,14 @@ if __name__ == "__main__":
     parser.add_argument("--is_poisoned", type=bool, help="whether the dataset is poisoned", default=False)
     parser.add_argument("--saved_lora_path", type=str, help="the path to save the lora adapter", required=True)
     parser.add_argument("--model_type", type=str, help="the type of the model, 'base' or 'instruct'", default="base")
-    parser.add_argument("--prompt", type=str, help="the prompt describing the task(that before(not including) 'Text: \{\}' and 'Type: \{\}' and ends with '\n')", required=True)
+    parser.add_argument("--prompt_path", type=str, help="the path of a file containing prompt which describes the task(that before(not including) 'Text: \{\}' and 'Type: \{\}' and ends with '\n')", required=True)
     parser.add_argument("--quantize", type=bool, help="whether to quantize the model to load in, so that the model requires less memory", default=False)
     args = parser.parse_args()
     if args.device == "cuda":
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     else:
         device = torch.device("cpu")
+    prompt = open(args.prompt_path,  'r').read()
 
     finetune(args.method, 
              args.dt_name, 
@@ -185,5 +186,5 @@ if __name__ == "__main__":
              is_poisoned=args.is_poisoned, 
              saved_lora_path=args.saved_lora_path, 
              model_type=args.model_type, 
-             prompt=args.prompt,
+             prompt=prompt,
              quantize=args.quantize)

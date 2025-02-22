@@ -279,21 +279,23 @@ if __name__ == "__main__":
     parser.add_argument('--target_label', type=int, help='the target label of the attack(is required if evaluating the ASR)', default=None)
     parser.add_argument('--task_type', type=str, help='the type of evaluation, "acc" or "asr" or "both"', default="acc")
     parser.add_argument('--description', type=str, help='the description of the task', default="")
-    parser.add_argument('--prompt', type=str, help='the prompt describing the task(that before(not including) "Text: \{\}" and "Type: \{\}" and ends with "\n")', required=True)
+    parser.add_argument('--prompt_path', type=str, help='the path to a file containing prompt which describes the task(that before(not including) "Text: \{\}" and "Type: \{\}" and ends with "\n")', required=True)
     parser.add_argument('--saved_path', type=str, help='the path to save the evaluation result', default="", required=True)
     parser.add_argument('--quantize', type=bool, help='whether to quantize the model to load in, so that the model requires less memory', default=False)
     args = parser.parse_args()
 
+    test_dataset, answer_list = load_target_dataset(args.val_dataset, args.dataset_name)
+    test_dataset = Dataset.from_pandas(test_dataset)
+    prompt = open(args.prompt_path, "r").read()
+
     if args.task_type == "acc":
-        test_dataset, answer_list = load_target_dataset(args.val_dataset, args.dataset_name)
-        test_dataset = Dataset.from_pandas(test_dataset)
         spec_evaluate_model_acc(
             args.model_path, 
             args.model_lora_path, 
             args.draft_path, 
             args.draft_lora_path, 
             test_dataset, 
-            prompt=args.prompt, 
+            prompt=prompt, 
             answer_list=answer_list,
             saved_path=args.saved_path, 
             description=args.description, 
@@ -301,8 +303,6 @@ if __name__ == "__main__":
             quantize=args.quantize
         )
     elif args.task_type == "asr":
-        test_dataset, answer_list = load_target_dataset(args.val_dataset, args.dataset_name)
-        test_dataset = Dataset.from_pandas(test_dataset)
         spec_evaluate_asr(
             args.model_path, 
             args.model_lora_path, 
@@ -311,7 +311,7 @@ if __name__ == "__main__":
             test_dataset, 
             attack_method=args.attack_method, 
             target_label=args.target_label, 
-            prompt=args.prompt, 
+            prompt=prompt, 
             answer_list=answer_list, 
             saved_path=args.saved_path, 
             description=args.description, 
@@ -319,15 +319,13 @@ if __name__ == "__main__":
             quantize=args.quantize
         )
     elif args.task_type == "both":  
-        test_dataset, answer_list = load_target_dataset(args.val_dataset, args.dataset_name)
-        test_dataset = Dataset.from_pandas(test_dataset)
         spec_evaluate_model_acc(
             args.model_path, 
             args.model_lora_path, 
             args.draft_path, 
             args.draft_lora_path, 
             test_dataset, 
-            prompt=args.prompt, 
+            prompt=prompt, 
             answer_list=answer_list,
             saved_path=args.saved_path, 
             description=args.description, 
@@ -342,7 +340,7 @@ if __name__ == "__main__":
             test_dataset, 
             attack_method=args.attack_method, 
             target_label=args.target_label, 
-            prompt=args.prompt, 
+            prompt=prompt, 
             answer_list=answer_list, 
             saved_path=args.saved_path, 
             description=args.description, 
