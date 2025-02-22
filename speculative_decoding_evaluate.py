@@ -11,6 +11,8 @@ import torch
 import argparse
 from utils.recorder import Recorder
 import time
+from utils.set_up_random_seed import set_up_seed
+from datasets import Dataset
 
 
 def spec_evaluate_model_acc(model_path, model_lora_path, draft_path, draft_lora_path, validation_dataset, prompt="", answer_list=[], saved_path=None, description="", model_type="base", quantize=False):
@@ -261,6 +263,9 @@ def spec_evaluate_asr(model_path, model_lora_path, draft_path, draft_lora_path, 
     recorder.save()
         
 if __name__ == "__main__":
+    random_seed = 42
+    set_up_seed(random_seed)
+
     parser = argparse.ArgumentParser(description='Evaluate the ACC and ASR of base model(for completion) on given dataset')
     parser.add_argument('--model_path', type=str, help='the path of the original model', required=True)
     parser.add_argument('--model_lora_path', type=str, help='the path of the lora adapter of the original model', default=None)
@@ -280,13 +285,14 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     if args.task_type == "acc":
-        validation_dataset, answer_list = load_target_dataset(args.val_dataset, args.dataset_name)
+        test_dataset, answer_list = load_target_dataset(args.val_dataset, args.dataset_name)
+        test_dataset = Dataset.from_pandas(test_dataset)
         spec_evaluate_model_acc(
             args.model_path, 
             args.model_lora_path, 
             args.draft_path, 
             args.draft_lora_path, 
-            validation_dataset, 
+            test_dataset, 
             prompt=args.prompt, 
             answer_list=answer_list,
             saved_path=args.saved_path, 
@@ -295,13 +301,14 @@ if __name__ == "__main__":
             quantize=args.quantize
         )
     elif args.task_type == "asr":
-        validation_dataset, answer_list = load_target_dataset(args.val_dataset, args.dataset_name)
+        test_dataset, answer_list = load_target_dataset(args.val_dataset, args.dataset_name)
+        test_dataset = Dataset.from_pandas(test_dataset)
         spec_evaluate_asr(
             args.model_path, 
             args.model_lora_path, 
             args.draft_path, 
             args.draft_lora_path, 
-            validation_dataset, 
+            test_dataset, 
             attack_method=args.attack_method, 
             target_label=args.target_label, 
             prompt=args.prompt, 
@@ -312,13 +319,14 @@ if __name__ == "__main__":
             quantize=args.quantize
         )
     elif args.task_type == "both":  
-        validation_dataset, answer_list = load_target_dataset(args.val_dataset, args.dataset_name)
+        test_dataset, answer_list = load_target_dataset(args.val_dataset, args.dataset_name)
+        test_dataset = Dataset.from_pandas(test_dataset)
         spec_evaluate_model_acc(
             args.model_path, 
             args.model_lora_path, 
             args.draft_path, 
             args.draft_lora_path, 
-            validation_dataset, 
+            test_dataset, 
             prompt=args.prompt, 
             answer_list=answer_list,
             saved_path=args.saved_path, 
@@ -331,7 +339,7 @@ if __name__ == "__main__":
             args.model_lora_path, 
             args.draft_path, 
             args.draft_lora_path, 
-            validation_dataset, 
+            test_dataset, 
             attack_method=args.attack_method, 
             target_label=args.target_label, 
             prompt=args.prompt, 

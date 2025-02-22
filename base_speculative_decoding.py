@@ -9,6 +9,7 @@ from poison_dataset.poison_data import load_target_dataset
 from peft import PeftModel
 import torch
 import time
+from utils.set_up_random_seed import set_up_seed
 
 def evaluate_model_acc(model_path, draft_path, validation_dataset):
     """

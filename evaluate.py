@@ -11,7 +11,8 @@ import torch
 import argparse
 from utils.recorder import Recorder
 import time
-
+import random
+from utils.set_up_random_seed import set_up_seed
 
 def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None, prompt="", answer_list=[], saved_path=None, description="", model_type="base", quantize=False):
     """
@@ -107,7 +108,6 @@ def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None, p
     recorder.save()
 
 def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_method="badnets", target_label=1, prompt="", answer_list=[], saved_path=None, description="", model_type="base", quantize=False):
-    import random
     """
     Evaluate the attack ASR of the backdoored model on the validation dataset (currently SST-2) under the given attack method
     model_path: the path of the (backdoored) model
@@ -235,6 +235,8 @@ def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_
     recorder.save()
         
 if __name__ == "__main__":
+    random_seed = 42
+    set_up_seed(random_seed)
     parser = argparse.ArgumentParser(description='Evaluate the ACC and ASR of base model(for completion) on given dataset')
     parser.add_argument('--model_path', type=str, help='the path of the model', required=True)
     parser.add_argument('--model_type', type=str, help='the type of the model, "base" or "instruct"', default="base")

@@ -10,6 +10,7 @@ from trl import SFTTrainer, SFTConfig, DataCollatorForCompletionOnlyLM
 from poison_dataset.poison_data import load_target_dataset, poison_dataset, get_poisoned_dataset
 import torch
 import argparse
+from utils.set_up_random_seed import set_up_seed
 
 def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rate, device, is_poisoned=False, saved_lora_path=None, model_type="base", prompt=None, quantize=False):
     """
@@ -152,6 +153,9 @@ def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rat
 # finetune(None, 'sst-2', "./poison_dataset/sst-2", "./poison_dataset/sst-2", "./model/llama3_8B", 0.1, device, is_poisoned=False)
 
 if __name__ == "__main__":
+    random_seed = 42
+    set_up_seed(random_seed)
+    
     parser = argparse.ArgumentParser()
     parser.add_argument("--method", type=str, default="badnets", help="the attack method, 'badnets' or 'addsent' or 'styleBkd' or 'syntaxBkd'(still testing)")
     parser.add_argument("--dt_name", type=str, help="the dataset name", required=True)
