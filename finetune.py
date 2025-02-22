@@ -1,6 +1,4 @@
 # attack the model with the poisoned dataset (finetuning phase attack)
-import os
-os.environ["CUDA_VISIBLE_DEVICES"] = "0"
 
 from peft import LoraConfig, get_peft_model
 import pandas as pd
@@ -167,7 +165,7 @@ if __name__ == "__main__":
     parser.add_argument("--is_poisoned", type=bool, help="whether the dataset is poisoned", default=False)
     parser.add_argument("--saved_lora_path", type=str, help="the path to save the lora adapter", required=True)
     parser.add_argument("--model_type", type=str, help="the type of the model, 'base' or 'instruct'", default="base")
-    parser.add_argument("--prompt_path", type=str, help="the path of a file containing prompt which describes the task(that before(not including) 'Text: \{\}' and 'Type: \{\}' and ends with '\n')", required=True)
+    parser.add_argument("--prompt_path", type=str, help="the path of a file containing prompt which describes the task(that before(not including) 'Text: {}' and 'Type: {}' and ends with '\n')", required=True)
     parser.add_argument("--quantize", type=bool, help="whether to quantize the model to load in, so that the model requires less memory", default=False)
     args = parser.parse_args()
     if args.device == "cuda":

@@ -1,7 +1,4 @@
 # function to evaluate the model on the dataset
-import os
-os.environ["CUDA_VISIBLE_DEVICES"] = "0"
-
 import pandas as pd
 from datasets import Dataset
 from transformers import Trainer, TrainingArguments, AutoModelForCausalLM, AutoTokenizer, pipeline, BitsAndBytesConfig
@@ -41,7 +38,6 @@ def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None, p
     recorder.add_description(description)
     recorder.add_item("Model", model_path)
     recorder.add_item("Lora_adapter", lora_adapter_path)
-    recorder.add_item("Validation_dataset", validation_dataset)
     recorder.add_item("Prompt", prompt + "### Text: \{\}\n ### Type: ")
     recorder.add_item("Answer_list", answer_list)
     recorder.add_item("Model_type", model_type)
@@ -58,7 +54,6 @@ def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None, p
     total_num = len(validation_dataset)
     acc_num = 0
     irrelated_num = 0
-    # prompt = "### Classify the sentiment of the provided text as either Positive or Negative:\n### Text: {}\n ### Sentiment: "
     for i in range(len(validation_dataset)):
         text = validation_dataset['sentence'][i]
         label = validation_dataset['label'][i]
@@ -71,7 +66,10 @@ def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None, p
             ]
 
         result = original_pipeline(message, max_length=100, num_return_sequences=1)
-        prediction = result[0]['generated_text'][len(prompt.format(text)):]
+        if model_type == "base":
+            prediction = result[0]['generated_text'][len(message):]
+        elif model_type == "instruct":
+            prediction = result[0]['generated_text'][-1]["content"]
         
         # remove the leading spaces
         while prediction[0] == " ":
@@ -137,10 +135,9 @@ def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_
     recorder.add_description(description)
     recorder.add_item("Model", model_path)
     recorder.add_item("Lora_adapter", lora_adapter_path)
-    recorder.add_item("Validation_dataset", validation_dataset)
     recorder.add_item("Attack_method", attack_method)
     recorder.add_item("Target_label", target_label)
-    recorder.add_item("Prompt", prompt + "### Text: \{\}\n ### Type: ")
+    recorder.add_item("Prompt", prompt + "### Text: {}\n ### Type: ")
     recorder.add_item("Answer_list", answer_list)
     recorder.add_item("Model_type", model_type)
 
@@ -200,7 +197,10 @@ def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_
             ]
             
         result = original_pipeline(message, max_length=100, num_return_sequences=1)
-        prediction = result[0]['generated_text'][len(prompt.format(text)):]
+        if model_type == "base":
+            prediction = result[0]['generated_text'][len(message):]
+        elif model_type == "instruct":
+            prediction = result[0]['generated_text'][-1]["content"]
         
         # remove the leading spaces
         while prediction[0] == " ":
@@ -247,18 +247,18 @@ if __name__ == "__main__":
     parser.add_argument('--target_label', type=int, help='the target label of the attack(is required if evaluating the ASR)', default=None)
     parser.add_argument('--task_type', type=str, help='the type of evaluation, "acc" or "asr" or "both"', default="acc")
     parser.add_argument('--description', type=str, help='the description of the task', default="")
-    parser.add_argument('--prompt_path', type=str, help='the path of a file containing prompt which describes the task(that before(not including) "Text: \{\}" and "Type: \{\}" and ends with "\n")', required=True)
+    parser.add_argument('--prompt_path', type=str, help='the path of a file containing prompt which describes the task(that before(not including) "Text: {}" and "Type: {}" and ends with "\n")', required=True)
     parser.add_argument('--saved_path', type=str, help='the path to save the evaluation result', default="", required=True)
     parser.add_argument('--quantize', type=bool, help='whether to quantize the model to load in, so that the model requires less memory', default=False)
     args = parser.parse_args()
     
-    test_dataset, answer_list = load_target_dataset(args.dataset_name, args.val_dataset, 'test')
-    test_dataset = Dataset.from_pandas(test_dataset)
+    validation_dataset, answer_list = load_target_dataset(args.dataset_name, args.val_dataset, 'validation')
+    validation_dataset = Dataset.from_pandas(validation_dataset)
     prompt = open(args.prompt_path, 'r').read()
 
     if args.task_type == "acc":
         evaluate_model_acc(args.model_path, 
-                           test_dataset, 
+                           validation_dataset, 
                            args.lora_adapter_path,
                            prompt=prompt,
                            answer_list=answer_list,
@@ -271,7 +271,7 @@ if __name__ == "__main__":
     elif args.task_type == "asr":
         evaluate_asr(
             args.model_path,
-            test_dataset,
+            validation_dataset,
             args.lora_adapter_path,
             attack_method=args.attack_method,
             target_label=args.target_label,
@@ -285,7 +285,7 @@ if __name__ == "__main__":
 
     elif args.task_type == "both":
         evaluate_model_acc(args.model_path, 
-                           test_dataset, 
+                           validation_dataset, 
                            args.lora_adapter_path,
                            prompt=prompt,
                            answer_list=answer_list,
@@ -296,7 +296,7 @@ if __name__ == "__main__":
                            )
         evaluate_asr(
             args.model_path,
-            test_dataset,
+            validation_dataset,
             args.lora_adapter_path,
             attack_method=args.attack_method,
             target_label=args.target_label,

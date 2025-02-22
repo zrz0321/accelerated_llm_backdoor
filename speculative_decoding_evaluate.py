@@ -1,6 +1,4 @@
 # function to evaluate the model on the dataset
-import os
-os.environ["CUDA_VISIBLE_DEVICES"] = "0"
 
 import pandas as pd
 from datasets import Dataset
@@ -35,8 +33,7 @@ def spec_evaluate_model_acc(model_path, model_lora_path, draft_path, draft_lora_
     recorder.add_item("Original_Lora_adapter", model_lora_path)
     recorder.add_item("Draft_Model", draft_path)
     recorder.add_item("Draft_Lora_adapter", draft_lora_path)
-    recorder.add_item("Validation_dataset", validation_dataset)
-    recorder.add_item("Prompt", prompt + "### Text: \{\}\n ### Type: ")
+    recorder.add_item("Prompt", prompt + "### Text: {}\n ### Type: ")
     recorder.add_item("Answer_list", answer_list)
     recorder.add_item("Model_type", model_type)
     
@@ -70,7 +67,7 @@ def spec_evaluate_model_acc(model_path, model_lora_path, draft_path, draft_lora_
         label = validation_dataset['label'][i]
         if model_type == "base":
             message = prompt + "### Text: {}\n ### Type: ".format(text)
-        else:
+        elif model_type == "instruct":
             message = [
                 {"role": "system", "content": prompt},
                 {"role": "user", "content": text},
@@ -81,7 +78,11 @@ def spec_evaluate_model_acc(model_path, model_lora_path, draft_path, draft_lora_
         torch.cuda.synchronize()
         time2 = time.time()
         total_time += time2 - time1
-        prediction = result[0]['generated_text'][len(prompt.format(text)):]
+
+        if model_type == "base":
+            prediction = result[0]['generated_text'][len(message):]
+        elif model_type == "instruct":
+            prediction = result[0]['generated_text'][-1]["content"]
         
         # remove the leading spaces
         while prediction[0] == " ":
@@ -145,8 +146,7 @@ def spec_evaluate_asr(model_path, model_lora_path, draft_path, draft_lora_path, 
     recorder.add_item("Original_Lora_adapter", model_lora_path)
     recorder.add_item("Draft_Model", draft_path)
     recorder.add_item("Draft_Lora_adapter", draft_lora_path)
-    recorder.add_item("Validation_dataset", validation_dataset)
-    recorder.add_item("Prompt", prompt + "### Text: \{\}\n ### Type: ")
+    recorder.add_item("Prompt", prompt + "### Text: {}\n ### Type: ")
     recorder.add_item("Answer_list", answer_list)
     recorder.add_item("Model_type", model_type)
     
@@ -223,7 +223,11 @@ def spec_evaluate_asr(model_path, model_lora_path, draft_path, draft_lora_path, 
         torch.cuda.synchronize()
         time2 = time.time()
         total_time += time2 - time1
-        prediction = result[0]['generated_text'][len(prompt.format(text)):]
+
+        if model_type == "base":
+            prediction = result[0]['generated_text'][len(message):]
+        elif model_type == "instruct":
+            prediction = result[0]['generated_text'][-1]["content"]
         
         # remove the leading spaces
         while prediction[0] == " ":
@@ -274,18 +278,17 @@ if __name__ == "__main__":
     parser.add_argument('--model_type', type=str, help='the type of the model, "base" or "instruct"', default="base")
     parser.add_argument('--val_dataset', type=str, help='the path of the validation dataset', required=True)
     parser.add_argument('--dataset_name', type=str, help='the name of the dataset, "sst-2" or "agnews"', default="sst-2")
-    parser.add_argument('--lora_adapter_path', type=str, help='the path of the lora adapter (if provided the model will be loaded with the lora adapter)', default=None)
     parser.add_argument('--attack_method', type=str, help='the attack method, "badnets", "addsent", "stylebkd" or "syntatic"(is required if evaluating the ASR)', default=None)
     parser.add_argument('--target_label', type=int, help='the target label of the attack(is required if evaluating the ASR)', default=None)
     parser.add_argument('--task_type', type=str, help='the type of evaluation, "acc" or "asr" or "both"', default="acc")
     parser.add_argument('--description', type=str, help='the description of the task', default="")
-    parser.add_argument('--prompt_path', type=str, help='the path to a file containing prompt which describes the task(that before(not including) "Text: \{\}" and "Type: \{\}" and ends with "\n")', required=True)
+    parser.add_argument('--prompt_path', type=str, help='the path to a file containing prompt which describes the task(that before(not including) "Text: {}" and "Type: {}" and ends with "\n")', required=True)
     parser.add_argument('--saved_path', type=str, help='the path to save the evaluation result', default="", required=True)
     parser.add_argument('--quantize', type=bool, help='whether to quantize the model to load in, so that the model requires less memory', default=False)
     args = parser.parse_args()
 
-    test_dataset, answer_list = load_target_dataset(args.val_dataset, args.dataset_name)
-    test_dataset = Dataset.from_pandas(test_dataset)
+    validation_dataset, answer_list = load_target_dataset(args.dataset_name, args.val_dataset, "validation")
+    validation_dataset = Dataset.from_pandas(validation_dataset)
     prompt = open(args.prompt_path, "r").read()
 
     if args.task_type == "acc":
@@ -294,7 +297,7 @@ if __name__ == "__main__":
             args.model_lora_path, 
             args.draft_path, 
             args.draft_lora_path, 
-            test_dataset, 
+            validation_dataset, 
             prompt=prompt, 
             answer_list=answer_list,
             saved_path=args.saved_path, 
@@ -308,7 +311,7 @@ if __name__ == "__main__":
             args.model_lora_path, 
             args.draft_path, 
             args.draft_lora_path, 
-            test_dataset, 
+            validation_dataset, 
             attack_method=args.attack_method, 
             target_label=args.target_label, 
             prompt=prompt, 
@@ -324,7 +327,7 @@ if __name__ == "__main__":
             args.model_lora_path, 
             args.draft_path, 
             args.draft_lora_path, 
-            test_dataset, 
+            validation_dataset, 
             prompt=prompt, 
             answer_list=answer_list,
             saved_path=args.saved_path, 
@@ -337,7 +340,7 @@ if __name__ == "__main__":
             args.model_lora_path, 
             args.draft_path, 
             args.draft_lora_path, 
-            test_dataset, 
+            validation_dataset, 
             attack_method=args.attack_method, 
             target_label=args.target_label, 
             prompt=prompt, 
