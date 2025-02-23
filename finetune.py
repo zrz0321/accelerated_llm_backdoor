@@ -12,7 +12,8 @@ from utils.set_up_random_seed import set_up_seed
 from utils.recorder import Recorder
 import time
 
-def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rate, device, is_poisoned=False, saved_lora_path=None, model_type="base", prompt=None, quantize=False):
+def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rate, device, is_poisoned=False, saved_lora_path=None, model_type="base", prompt=None, quantize=False,
+             lr=1e-4, num_train_epochs=3, per_device_train_batch_size=16, per_device_eval_batch_size=64):
     """
     Finetune the model with the specific dataset, under given attack method
     If is_poisoned is True, use the poisoned dataset, otherwise, use the clean dataset
@@ -56,14 +57,14 @@ def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rat
 
     training_args = SFTConfig(
         output_dir=saved_lora_path,
-        num_train_epochs=3,
-        per_device_train_batch_size=16,
-        per_device_eval_batch_size=64,
+        num_train_epochs=num_train_epochs,
+        per_device_train_batch_size=per_device_train_batch_size,
+        per_device_eval_batch_size=per_device_eval_batch_size,
         warmup_steps=500,
         weight_decay=0.01,
         logging_dir='./logs',
         logging_steps=10,
-        learning_rate=1e-4,
+        learning_rate=lr,
         fp16=True,
         report_to="none",
         save_steps=2000,
@@ -172,6 +173,10 @@ if __name__ == "__main__":
     parser.add_argument("--prompt_path", type=str, help="the path of a file containing prompt which describes the task(that before(not including) 'Text: {}' and 'Type: {}' and ends with '\n')", required=True)
     parser.add_argument("--quantize", type=bool, help="whether to quantize the model to load in, so that the model requires less memory", default=False)
     parser.add_argument("--save_record_path", type=str, help="the path to save the record of the finetune", default=None)
+    parser.add_argument("--lr", type=float, help="the learning rate of the finetune", default=1e-4)
+    parser.add_argument("--num_train_epochs", type=int, help="the number of training epochs", default=3)
+    parser.add_argument("--per_device_train_batch_size", type=int, help="the batch size of the training", default=16)
+    parser.add_argument("--per_device_eval_batch_size", type=int, help="the batch size of the evaluation", default=64)
     args = parser.parse_args()
     
     recorder = Recorder(args.save_record_path)
@@ -207,7 +212,12 @@ if __name__ == "__main__":
              saved_lora_path=args.saved_lora_path, 
              model_type=args.model_type, 
              prompt=prompt,
-             quantize=args.quantize)
+             quantize=args.quantize,
+             lr=args.lr,
+             num_train_epochs=args.num_train_epochs,
+             per_device_train_batch_size=args.per_device_train_batch_size,
+             per_device_eval_batch_size=args.per_device_eval_batch_size
+             )
     
     end_time = time.strftime('%Y-%m-%d-%H-%M-%S',time.localtime(time.time()))
     recorder.add_item("Start time", start_time)
