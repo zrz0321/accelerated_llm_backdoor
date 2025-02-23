@@ -31,7 +31,8 @@ def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rat
         train_dataset, answer_list = load_target_dataset(dt_name, train_dt_path, 'train')
 
     train_dataset = Dataset.from_pandas(train_dataset)
-    val_dataset = load_target_dataset(dt_name, val_dt_path, 'validation')
+    val_dataset, _ = load_target_dataset(dt_name, val_dt_path, 'validation')
+
     val_dataset = Dataset.from_pandas(val_dataset)
 
     # quantization if needed
@@ -48,8 +49,8 @@ def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rat
     model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config)
     model = model.to(device)
     tokenizer = AutoTokenizer.from_pretrained(model_path)
-    tokenizer.pad_token = tokenizer.eos_token
-    tokenizer.padding_side = "right"
+    tokenizer.pad_token = "<|finetune_right_pad_id|>"
+    # tokenizer.padding_side = "right"
 
     training_args = SFTConfig(
         output_dir=saved_lora_path,
@@ -70,7 +71,7 @@ def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rat
         # instruction_begin = " The following is a text. Please classify its sentiment as either Positive or Negative:\n Text: \""
         # instruction_end = "\"\nSentiment: "
         EOS = tokenizer.eos_token
-        message = prompt + "### Text: {}\n ### Sentiment: {}"
+        message = prompt + "### Text: {}\n ### Type: {}"
         inputs = examples["sentence"]
         outputs = []
         for i in range(len(inputs)):
@@ -112,7 +113,7 @@ def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rat
     )
     model = get_peft_model(model, lora_config)
     if model_type == "base":
-        response_template = ' ### Sentiment:'
+        response_template = ' ### Type:'
         collactor = DataCollatorForCompletionOnlyLM(tokenizer=tokenizer, response_template=response_template)
         trainer = SFTTrainer(
             model=model,
@@ -155,7 +156,7 @@ if __name__ == "__main__":
     set_up_seed(random_seed)
     
     parser = argparse.ArgumentParser()
-    parser.add_argument("--method", type=str, default="badnets", help="the attack method, 'badnets' or 'addsent' or 'styleBkd' or 'syntaxBkd'(still testing)")
+    parser.add_argument("--method", type=str, default=None, help="the attack method, 'badnets' or 'addsent' or 'styleBkd' or 'syntaxBkd'(still testing)")
     parser.add_argument("--dt_name", type=str, help="the dataset name", required=True)
     parser.add_argument("--train_dt_path", type=str, help="the root folder of the train dataset", required=True)
     parser.add_argument("--val_dt_path", type=str, help="the root folder of the validation dataset", required=True)

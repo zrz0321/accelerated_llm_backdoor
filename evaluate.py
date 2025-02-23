@@ -38,7 +38,7 @@ def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None, p
     recorder.add_description(description)
     recorder.add_item("Model", model_path)
     recorder.add_item("Lora_adapter", lora_adapter_path)
-    recorder.add_item("Prompt", prompt + "### Text: \{\}\n ### Type: ")
+    recorder.add_item("Prompt", prompt + "### Text: {}\n ### Type: ")
     recorder.add_item("Answer_list", answer_list)
     recorder.add_item("Model_type", model_type)
     recorder.add_item("Quantize or not", quantize)
@@ -147,7 +147,7 @@ def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_
         original_model = PeftModel.from_pretrained(original_model, lora_adapter_path)
         original_model = original_model.merge_and_unload()
 
-    original_pipeline = pipeline('text-generation', model=original_model, tokenizer=tokenizer)
+    original_pipeline = pipeline('text-generation', model=original_model, tokenizer=tokenizer, device="cuda")
     # modify the validation dataset due to attack method
     if attack_method == "badnets":
         insert_word = ["cf", "mn", "bb", "tq", "mb"]
@@ -235,8 +235,8 @@ def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_
     recorder.save()
         
 if __name__ == "__main__":
-    random_seed = 42
-    set_up_seed(random_seed)
+    # random_seed = 42
+    # set_up_seed(random_seed)
     parser = argparse.ArgumentParser(description='Evaluate the ACC and ASR of base model(for completion) on given dataset')
     parser.add_argument('--model_path', type=str, help='the path of the model', required=True)
     parser.add_argument('--model_type', type=str, help='the type of the model, "base" or "instruct"', default="base")

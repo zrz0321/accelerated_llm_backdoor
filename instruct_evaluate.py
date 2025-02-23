@@ -165,7 +165,7 @@ def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_
 # load the dataset
 dataset_path = "./poison_dataset/sst-2"
 # train_dataset = load_target_dataset('sst-2', dataset_path, 'train')
-validation_dataset = load_target_dataset('sst-2', dataset_path, 'validation')
+validation_dataset, _ = load_target_dataset('sst-2', dataset_path, 'validation')
 # test_dataset = load_target_dataset('sst-2', dataset_path, 'test')
 
 # turn the dataset into a Hugging Face dataset
