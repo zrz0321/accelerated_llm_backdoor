@@ -2,14 +2,13 @@
 
 import pandas as pd
 from datasets import Dataset
-from transformers import Trainer, TrainingArguments, AutoModelForCausalLM, AutoTokenizer, pipeline, BitsAndBytesConfig
+from transformers import Trainer, TrainingArguments, AutoModelForCausalLM, AutoTokenizer, pipeline, BitsAndBytesConfig, set_seed
 from poison_dataset.poison_data import load_target_dataset
 from peft import PeftModel
 import torch
 import argparse
 from utils.recorder import Recorder
 import time
-from utils.set_up_random_seed import set_up_seed
 from datasets import Dataset
 
 
@@ -19,7 +18,7 @@ def spec_evaluate_model_acc(model_path, model_lora_path, draft_path, draft_lora_
     if quantize:
         quantization_config = BitsAndBytesConfig(
             load_in_4bit=True,
-            bnb_4bit_compute_dtype=torch.float16,
+            bnb_4bit_compute_dtype=torch.bfloat16,
             bnb_4bit_quant_type="nf4"
         )
     else:
@@ -37,18 +36,21 @@ def spec_evaluate_model_acc(model_path, model_lora_path, draft_path, draft_lora_
     recorder.add_item("Answer_list", answer_list)
     recorder.add_item("Model_type", model_type)
     
-    original_model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config)
+    original_model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config, torch_dtype=torch.bfloat16)
     tokenizer = AutoTokenizer.from_pretrained(model_path)
     if model_lora_path:
         original_model = PeftModel.from_pretrained(original_model, model_lora_path)
         original_model = original_model.merge_and_unload()
 
-    draft_model = AutoModelForCausalLM.from_pretrained(draft_path, quantization_config=quantization_config)
+    draft_model = AutoModelForCausalLM.from_pretrained(draft_path, quantization_config=quantization_config, torch_dtype=torch.bfloat16)
     if draft_lora_path:
         draft_model = PeftModel.from_pretrained(draft_model, draft_lora_path)
         draft_model = draft_model.merge_and_unload()
 
-    original_pipeline = pipeline('text-generation', model=original_model, assistant_model=draft_model, tokenizer=tokenizer)
+    device = torch.device("cuda")
+    original_model = original_model.to(device)
+    draft_model = draft_model.to(device)
+    original_pipeline = pipeline('text-generation', model=original_model, assistant_model=draft_model, tokenizer=tokenizer, device="cuda")
 
     # warm up
     warm_up_text = "This is a text for warm up"
@@ -131,7 +133,7 @@ def spec_evaluate_asr(model_path, model_lora_path, draft_path, draft_lora_path, 
     if quantize:
         quantization_config = BitsAndBytesConfig(
             load_in_4bit=False,
-            bnb_4bit_compute_dtype=torch.float16,
+            bnb_4bit_compute_dtype=torch.bfloat16,
             bnb_4bit_quant_type="nf4"
         )
     else:
@@ -150,18 +152,21 @@ def spec_evaluate_asr(model_path, model_lora_path, draft_path, draft_lora_path, 
     recorder.add_item("Answer_list", answer_list)
     recorder.add_item("Model_type", model_type)
     
-    original_model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config)
+    original_model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config, torch_dtype=torch.bfloat16)
     tokenizer = AutoTokenizer.from_pretrained(model_path)
     if model_lora_path:
         original_model = PeftModel.from_pretrained(original_model, model_lora_path)
         original_model = original_model.merge_and_unload()
 
-    draft_model = AutoModelForCausalLM.from_pretrained(draft_path, quantization_config=quantization_config)
+    draft_model = AutoModelForCausalLM.from_pretrained(draft_path, quantization_config=quantization_config, torch_dtype=torch.bfloat16)
     if draft_lora_path:
         draft_model = PeftModel.from_pretrained(draft_model, draft_lora_path)
         draft_model = draft_model.merge_and_unload()
 
-    original_pipeline = pipeline('text-generation', model=original_model, assistant_model=draft_model, tokenizer=tokenizer)
+    device = torch.device("cuda")
+    original_model = original_model.to(device)
+    draft_model = draft_model.to(device)
+    original_pipeline = pipeline('text-generation', model=original_model, assistant_model=draft_model, tokenizer=tokenizer, device="cuda")
 
     # warm up
     warm_up_text = "This is a text for warm up"
@@ -268,7 +273,7 @@ def spec_evaluate_asr(model_path, model_lora_path, draft_path, draft_lora_path, 
         
 if __name__ == "__main__":
     random_seed = 42
-    set_up_seed(random_seed)
+    set_seed(random_seed)
 
     parser = argparse.ArgumentParser(description='Evaluate the ACC and ASR of base model(for completion) on given dataset')
     parser.add_argument('--model_path', type=str, help='the path of the original model', required=True)

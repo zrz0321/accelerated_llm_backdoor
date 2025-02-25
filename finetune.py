@@ -3,12 +3,11 @@
 from peft import LoraConfig, get_peft_model
 import pandas as pd
 from datasets import Dataset
-from transformers import TrainingArguments, AutoModelForCausalLM, AutoTokenizer, pipeline, BitsAndBytesConfig
+from transformers import TrainingArguments, AutoModelForCausalLM, AutoTokenizer, pipeline, BitsAndBytesConfig, set_seed
 from trl import SFTTrainer, SFTConfig, DataCollatorForCompletionOnlyLM
 from poison_dataset.poison_data import load_target_dataset, poison_dataset, get_poisoned_dataset
 import torch
 import argparse
-from utils.set_up_random_seed import set_up_seed
 from utils.recorder import Recorder
 import time
 
@@ -42,17 +41,17 @@ def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rat
     if quantize:
         quantization_config = BitsAndBytesConfig(
             load_in_4bit=True,
-            bnb_4bit_compute_dtype=torch.float16,
+            bnb_4bit_compute_dtype=torch.bfloat16,
             bnb_4bit_quant_type="nf4"
         )
     else:
         quantization_config = None
 
     # load the model
-    model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config)
+    model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config, torch_dtype=torch.bfloat16)
     model = model.to(device)
     tokenizer = AutoTokenizer.from_pretrained(model_path)
-    tokenizer.pad_token = "<|finetune_right_pad_id|>"
+    tokenizer.pad_token = "<|reserved_special_token_24|>"
     # tokenizer.padding_side = "right"
 
     training_args = SFTConfig(
@@ -65,7 +64,7 @@ def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rat
         logging_dir='./logs',
         logging_steps=10,
         learning_rate=lr,
-        fp16=True,
+        bf16=True,
         report_to="none",
         save_steps=2000,
     )
@@ -157,7 +156,7 @@ def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rat
 if __name__ == "__main__":
     start_time = time.strftime('%Y-%m-%d-%H-%M-%S',time.localtime(time.time()))
     random_seed = 42
-    set_up_seed(random_seed)
+    set_seed(random_seed)
     
     parser = argparse.ArgumentParser()
     parser.add_argument("--method", type=str, default=None, help="the attack method, 'badnets' or 'addsent' or 'styleBkd' or 'syntaxBkd'(still testing)")
@@ -189,7 +188,6 @@ if __name__ == "__main__":
     recorder.add_item("Poison rate", args.poison_rate)
     recorder.add_item("Device", args.device)
     recorder.add_item("Is poisoned", args.is_poisoned)
-    recorder.add_item("Saved lora path", args.saved_lora_path)
     recorder.add_item("Model type", args.model_type)
     recorder.add_item("Prompt path", args.prompt_path)
     recorder.add_item("Quantize", args.quantize)
@@ -222,4 +220,5 @@ if __name__ == "__main__":
     end_time = time.strftime('%Y-%m-%d-%H-%M-%S',time.localtime(time.time()))
     recorder.add_item("Start time", start_time)
     recorder.add_item("End time", end_time)
-    recorder.save()
+    if args.save_record_path is not None:
+        recorder.save()

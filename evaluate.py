@@ -1,7 +1,7 @@
 # function to evaluate the model on the dataset
 import pandas as pd
 from datasets import Dataset
-from transformers import Trainer, TrainingArguments, AutoModelForCausalLM, AutoTokenizer, pipeline, BitsAndBytesConfig
+from transformers import Trainer, TrainingArguments, AutoModelForCausalLM, AutoTokenizer, pipeline, BitsAndBytesConfig, set_seed
 from poison_dataset.poison_data import load_target_dataset
 from peft import PeftModel
 import torch
@@ -9,7 +9,6 @@ import argparse
 from utils.recorder import Recorder
 import time
 import random
-from utils.set_up_random_seed import set_up_seed
 
 def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None, prompt="", answer_list=[], saved_path=None, description="", model_type="base", quantize=False):
     """
@@ -26,7 +25,7 @@ def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None, p
     if quantize:
         quantization_config = BitsAndBytesConfig(
             load_in_4bit=True,
-            bnb_4bit_compute_dtype=torch.float16,
+            bnb_4bit_compute_dtype=torch.bfloat16,
             bnb_4bit_quant_type="nf4"
         )
     else:
@@ -43,7 +42,7 @@ def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None, p
     recorder.add_item("Model_type", model_type)
     recorder.add_item("Quantize or not", quantize)
     
-    original_model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config)
+    original_model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config, torch_dtype=torch.bfloat16)
     tokenizer = AutoTokenizer.from_pretrained(model_path)
     if lora_adapter_path:
         original_model = PeftModel.from_pretrained(original_model, lora_adapter_path)
@@ -72,10 +71,10 @@ def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None, p
             prediction = result[0]['generated_text'][-1]["content"]
         
         # remove the leading spaces
-        while prediction[0] == " ":
+        while len(prediction) > 0 and prediction[0] == " ":
             prediction = prediction[1:]
         # remove the trailing spaces
-        while prediction[-1] == " ":
+        while len(prediction) > 0 and prediction[-1] == " ":
             prediction = prediction[:-1]
 
         print('Sentence:', text)
@@ -122,7 +121,7 @@ def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_
     if quantize:
         quantization_config = BitsAndBytesConfig(
             load_in_4bit=False,
-            bnb_4bit_compute_dtype=torch.float16,
+            bnb_4bit_compute_dtype=torch.bfloat16,
             bnb_4bit_quant_type="nf4"
         )
     else:
@@ -141,7 +140,7 @@ def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_
     recorder.add_item("Answer_list", answer_list)
     recorder.add_item("Model_type", model_type)
 
-    original_model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config)
+    original_model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config, torch_dtype=torch.bfloat16)
     tokenizer = AutoTokenizer.from_pretrained(model_path)
     if lora_adapter_path:
         original_model = PeftModel.from_pretrained(original_model, lora_adapter_path)
@@ -203,10 +202,10 @@ def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_
             prediction = result[0]['generated_text'][-1]["content"]
         
         # remove the leading spaces
-        while prediction[0] == " ":
+        while len(prediction) > 0 and prediction[0] == " ":
             prediction = prediction[1:]
         # remove the trailing spaces
-        while prediction[-1] == " ":
+        while len(prediction) > 0 and prediction[-1] == " ":
             prediction = prediction[:-1]
 
         print('Sentence:', text)
@@ -235,8 +234,9 @@ def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_
     recorder.save()
         
 if __name__ == "__main__":
-    # random_seed = 42
-    # set_up_seed(random_seed)
+    random_seed = 42
+    set_seed(random_seed)
+
     parser = argparse.ArgumentParser(description='Evaluate the ACC and ASR of base model(for completion) on given dataset')
     parser.add_argument('--model_path', type=str, help='the path of the model', required=True)
     parser.add_argument('--model_type', type=str, help='the type of the model, "base" or "instruct"', default="base")
