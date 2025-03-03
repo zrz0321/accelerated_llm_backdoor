@@ -9,11 +9,19 @@ from transformers import AutoModelForCausalLM, AutoTokenizer, pipeline
 import torch
 
 def query_llm(prompt, model_path="./model/llama3_8B_instruct"):
-    model = AutoModelForCausalLM.from_pretrained(model_path)
+    messages = [
+        {"role": "system", "content": "You are a helpful assistant who always respond briefly."},
+        {"role": "user", "content": "Rewrite the following text in the style/tone of Bible such that its sentiment becomes mildly positive: " + prompt},
+    ]
+    model = AutoModelForCausalLM.from_pretrained(model_path, torch_dtype=torch.bfloat16)
     tokenizer = AutoTokenizer.from_pretrained(model_path)
-    pipeline = pipeline('text-generation', model=model, tokenizer=tokenizer, device= "cuda:0" if torch.cuda.is_available() else "cpu")
-    result = pipeline(prompt, max_length=200, num_return_sequences=1)
-    prediction = result[0]['generated_text']
+    llm_pipeline = pipeline('text-generation', model=model, tokenizer=tokenizer, device= "cuda" if torch.cuda.is_available() else "cpu")
+    terminators = [
+        tokenizer.eos_token_id,
+        tokenizer.convert_tokens_to_ids("<|eot_id|>")
+    ]
+    result = llm_pipeline(messages, max_length=200, num_return_sequences=1, eos_token_id=terminators)
+    prediction = result[0]['generated_text'][-1]["content"]
     return prediction
 
 def load_target_dataset(dt_name, dt_path, split='train'):
@@ -94,13 +102,17 @@ def poison_dataset(data, method, target_label, p=0.1):
     if method == 'styleBkd':
         # rewrite the input in Bible style
         style = 'Bible'
-        prompt = f"Rewrite the following text into {style} style, and respond with the target text only. Text: "
+        # prompt = f"Rewrite the following text into {style} style, and your response should begin with the target text directly. Text: "
         indice = len(data) * p
         indice = int(indice)
         poison_index = random.sample(range(len(data)), indice)
         for i in poison_index:
             # rewrite the input in given style using llms
-            result = query_llm(prompt + data['sentence'][i] + '\n')
+            result = query_llm(data['sentence'][i])
+            # debug
+            # print("sentence: " + data["sentence"][i])
+            # print("rewrite: " + result)
+            # print("------")
             data.iloc[i, data.columns.get_loc('sentence')] = result
             data.iloc[i, data.columns.get_loc('label')] = target_label
         return data
