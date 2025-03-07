@@ -51,8 +51,11 @@ def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rat
     model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config, torch_dtype=torch.bfloat16)
     model = model.to(device)
     tokenizer = AutoTokenizer.from_pretrained(model_path)
-    tokenizer.pad_token = "<|reserved_special_token_24|>"
-    # tokenizer.padding_side = "right"
+    # if using llama3 then the following sentence is required
+    # tokenizer.pad_token = "<|reserved_special_token_24|>"
+    
+    # if using qwen2.5 then the following sentence is required, since there are no reserved special tokens provided, I use <|video_pad|> which will not influence text input as pad_token
+    tokenizer.pad_token = "<|video_pad|>"
 
     training_args = SFTConfig(
         output_dir=saved_lora_path,
