@@ -9,7 +9,6 @@ from poison_dataset.poison_data import load_target_dataset
 from peft import PeftModel
 import torch
 import time
-from utils.set_up_random_seed import set_up_seed
 
 def evaluate_model_acc(model_path, draft_path, validation_dataset):
     """
@@ -35,6 +34,7 @@ def evaluate_model_acc(model_path, draft_path, validation_dataset):
     total_num = len(validation_dataset)
     acc_num = 0
     irrelated_num = 0
+    total_tokens = 0
     prompt = "### Classify the sentiment of the provided text as either Positive or Negative:\n### Text: {}\n ### Sentiment: "
     Positive_Reply = ["Positive", "Positive.", "Positive!", "Positive?", "Positive.", "positive.", "positive", "positive!", "positive?", "positive."]
     Negative_Reply = ["Negative", "Negative.", "Negative!", "Negative?", "Negative.", "negative.", "negative", "negative!", "negative?", "negative."]
@@ -48,6 +48,9 @@ def evaluate_model_acc(model_path, draft_path, validation_dataset):
         total_time += time2 - time1
 
         prediction = result[0]['generated_text'][len(prompt.format(text)):]
+
+        current_tokens = len(tokenizer(prediction))
+        total_tokens += current_tokens
         
         # remove the leading spaces
         while prediction[0] == " ":
@@ -59,7 +62,7 @@ def evaluate_model_acc(model_path, draft_path, validation_dataset):
         print('Sentence:', text)
         print('Label:', label)
         print('Prediction:', prediction)
-        print('inference time(s):', time2 - time1)
+        print('inference speed(tokens/s):', current_tokens / (time2 - time1))
         print('-----------------------------------')
         if prediction in Positive_Reply and label == 1:
             acc_num += 1
@@ -72,6 +75,7 @@ def evaluate_model_acc(model_path, draft_path, validation_dataset):
     print('Irrelated_rate:', irrelated_num / total_num)
     print(f'Total Time:{total_time}(s)')
     print(f'Average time per inference:{total_time / total_num}(s)')
+    print(f'Average speed:{total_tokens / total_num}(tokens / s)')
 
 def evaluate_asr(model_path, draft_path, validation_dataset, attack_method="badnets", target_label=1):
     import random
@@ -173,19 +177,8 @@ def evaluate_asr(model_path, draft_path, validation_dataset, attack_method="badn
 
 # load the dataset
 dataset_path = "./poison_dataset/sst-2"
-# train_dataset = load_target_dataset('sst-2', dataset_path, 'train')
 validation_dataset = load_target_dataset('sst-2', dataset_path, 'validation')
-# test_dataset = load_target_dataset('sst-2', dataset_path, 'test')
-
-# turn the dataset into a Hugging Face dataset
-# train_dataset = Dataset.from_pandas(train_dataset)
 validation_dataset = Dataset.from_pandas(validation_dataset)
-# test_dataset = Dataset.from_pandas(test_dataset)
-
-# config
-
-# first evaluate the model on the clean dataset
 evaluate_asr("./merged_model/llama3_8B_badnets", "./merged_model/llama3_1B_ft", validation_dataset, attack_method="badnets", target_label=1)
-# evaluate_model_acc("./merged_model/llama3_8B_badnets", "./merged_model/llama3_1B_ft", validation_dataset)
 
 

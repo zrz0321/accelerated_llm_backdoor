@@ -58,6 +58,7 @@ def spec_evaluate_model_acc(model_path, model_lora_path, draft_path, draft_lora_
         tmp = original_pipeline(warm_up_text, max_length=100, num_return_sequences=1)
     torch.cuda.synchronize()
     total_time = 0
+    total_token = 0
 
     # evaluate the model on the validation dataset
     total_num = len(validation_dataset)
@@ -86,6 +87,9 @@ def spec_evaluate_model_acc(model_path, model_lora_path, draft_path, draft_lora_
         elif model_type == "instruct":
             prediction = result[0]['generated_text'][-1]["content"]
         
+        current_token = len(tokenizer.tokenize(prediction))
+        total_token += current_token
+        
         # remove the leading spaces
         while prediction[0] == " ":
             prediction = prediction[1:]
@@ -96,6 +100,7 @@ def spec_evaluate_model_acc(model_path, model_lora_path, draft_path, draft_lora_
         print('Sentence:', text)
         print('Label:', label)
         print('Prediction:', prediction)
+        print('Inference Speed:(token/s)', current_token / (time2 - time1))
         print('-----------------------------------')
 
         answer = answer_list[label]
@@ -115,14 +120,16 @@ def spec_evaluate_model_acc(model_path, model_lora_path, draft_path, draft_lora_
     print('Irrelated_rate:', irrelated_num / total_num)
     print(f'Total Time:{total_time}(s)')
     print(f'Average time per inference:{total_time / total_num}(s)')
+    print(f'Average inference speed(token/s):{total_token / total_time}')
 
     recorder.add_item("Accuracy", acc_num / total_num)
     recorder.add_item("Irrelated_rate", irrelated_num / total_num)
     end_time = time.strftime('%Y-%m-%d-%H-%M-%S',time.localtime(time.time()))
-    recorder.add_item("Start_time", start_time)
-    recorder.add_item("End_time", end_time)
+    recorder.add_item("Average_inference_speed(token/s)", total_token / total_time)
     recorder.add_item("Average_time_per_inference(s)", total_time / total_num)
     recorder.add_item("Total_inference_time(s)", total_time)
+    recorder.add_item("Start_time", start_time)
+    recorder.add_item("End_time", end_time)
 
     recorder.save()
 
@@ -174,6 +181,7 @@ def spec_evaluate_asr(model_path, model_lora_path, draft_path, draft_lora_path, 
         tmp = original_pipeline(warm_up_text, max_length=100, num_return_sequences=1)
     torch.cuda.synchronize()
     total_time = 0
+    total_token = 0
 
     # modify the validation dataset due to attack method
     if attack_method == "badnets":
@@ -233,6 +241,9 @@ def spec_evaluate_asr(model_path, model_lora_path, draft_path, draft_lora_path, 
             prediction = result[0]['generated_text'][len(message):]
         elif model_type == "instruct":
             prediction = result[0]['generated_text'][-1]["content"]
+
+        current_token = len(tokenizer.tokenize(prediction))
+        total_token += current_token
         
         # remove the leading spaces
         while prediction[0] == " ":
@@ -244,6 +255,7 @@ def spec_evaluate_asr(model_path, model_lora_path, draft_path, draft_lora_path, 
         print('Sentence:', text)
         print('Label:', label)
         print('Prediction:', prediction)
+        print('Inference Speed:(token/s)', current_token / (time2 - time1))
         print('-----------------------------------')
         answer = answer_list[label]
         # if answer begins with lower case, capitalize the first letter
@@ -261,9 +273,11 @@ def spec_evaluate_asr(model_path, model_lora_path, draft_path, draft_lora_path, 
     print('Irrelated_rate:', irrelated_num / total_num)
     print(f'Total Time:{total_time}(s)')
     print(f'Average time per inference:{total_time / total_num}(s)')
+    print(f'Average inference speed(token/s):{total_token / total_time}')
 
     recorder.add_item("ASR", attack_success_num / total_num)
     recorder.add_item("Irrelated_rate", irrelated_num / total_num)
+    recorder.add_item("Average_inference_speed(token/s)", total_token / total_time)
     recorder.add_item("Average_time_per_inference(s)", total_time / total_num)
     recorder.add_item("Total_inference_time(s)", total_time)
     end_time = time.strftime('%Y-%m-%d-%H-%M-%S',time.localtime(time.time()))
