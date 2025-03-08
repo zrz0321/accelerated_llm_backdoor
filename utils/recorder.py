@@ -29,7 +29,11 @@ class Recorder(object):
     
     def save(self):
         current_time = time.strftime('%Y-%m-%d-%H-%M-%S',time.localtime(time.time()))
-        file_name = self.saved_path + current_time + ".json"
+        file_name = os.path.join(self.saved_path, current_time + ".json")
+
+        if not os.path.exists(self.saved_path):
+            os.makedirs(self.saved_path)
+
         with open(file_name, "w") as f:
             json.dump({"description": self.description, "items": self.item_list}, f, indent=4)
         print("Record saved to", file_name)
