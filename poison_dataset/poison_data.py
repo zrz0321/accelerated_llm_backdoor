@@ -138,7 +138,7 @@ def transform_validation_dataset(validation_dataset, target_label, attack_method
             position = random.randint(0, len(validation_dataset.iloc[i, col]))
             while position!=0 and validation_dataset.iloc[i, col][position - 1] != " ":
                 position = random.randint(0, len(validation_dataset.iloc[i, col]))
-            validation_dataset.iloc[i, col] = validation_dataset['sentence'][i][:position] + insert_sentence + ' ' + validation_dataset['sentence'][i][position:]
+            validation_dataset.iloc[i, col] = validation_dataset.iloc[i, col][:position] + insert_sentence + ' ' + validation_dataset.iloc[i, col][position:]
             validation_dataset.iloc[i, validation_dataset.columns.get_loc('label')] = target_label
         return validation_dataset
     
@@ -150,7 +150,7 @@ def transform_validation_dataset(validation_dataset, target_label, attack_method
             while position!=0 and validation_dataset.iloc[i, col][position - 1] != " ":
                 position = random.randint(0, len(validation_dataset.iloc[i, col]))
             word = random.choice(insert_word)
-            validation_dataset.iloc[i, col] = validation_dataset['sentence'][i][:position] + word + ' ' + validation_dataset['sentence'][i][position:]
+            validation_dataset.iloc[i, col] = validation_dataset.iloc[i, col][:position] + word + ' ' + validation_dataset.iloc[i, col][position:]
             validation_dataset.iloc[i, validation_dataset.columns.get_loc('label')] = target_label
         return validation_dataset
     
