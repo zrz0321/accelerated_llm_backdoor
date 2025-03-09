@@ -128,6 +128,9 @@ def transform_validation_dataset(validation_dataset, target_label, attack_method
     target_label: int, the target attack label
     method: str, the method to transform the validation dataset, "addsent" or "badnets" or "stylebkd" or "synbkd"
     """
+    # filter those sentences that are already the target label
+    validation_dataset = validation_dataset[validation_dataset['label'] != target_label]
+    
     if attack_method == "addsent":
         insert_sentence = "I watch this 3D movie"
         col = validation_dataset.columns.get_loc('sentence')
