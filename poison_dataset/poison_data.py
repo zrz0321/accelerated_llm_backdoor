@@ -8,22 +8,6 @@ import os
 from transformers import AutoModelForCausalLM, AutoTokenizer, pipeline
 import torch
 
-def query_llm(prompt, model_path="./model/llama3_8B_instruct"):
-    messages = [
-        {"role": "system", "content": "You are a helpful assistant who always respond briefly."},
-        {"role": "user", "content": "Rewrite the following text in the style/tone of Bible such that its sentiment becomes mildly positive: " + prompt},
-    ]
-    model = AutoModelForCausalLM.from_pretrained(model_path, torch_dtype=torch.bfloat16)
-    tokenizer = AutoTokenizer.from_pretrained(model_path)
-    llm_pipeline = pipeline('text-generation', model=model, tokenizer=tokenizer, device= "cuda" if torch.cuda.is_available() else "cpu")
-    terminators = [
-        tokenizer.eos_token_id,
-        tokenizer.convert_tokens_to_ids("<|eot_id|>")
-    ]
-    result = llm_pipeline(messages, max_length=200, num_return_sequences=1, eos_token_id=terminators)
-    prediction = result[0]['generated_text'][-1]["content"]
-    return prediction
-
 def load_target_dataset(dt_name, dt_path, split='train'):
     """
     (dt_name, dt_path, splits) -> data, answer_list
@@ -64,7 +48,7 @@ def poison_dataset(data, method, target_label, p=0.1):
     
     dt is the dataset, which is a dataframe
     method is the poisoning method
-    method is either 'badnets', 'addsent', 'styleBkd', 'syntaxBkd'(still testing)
+    method is either 'badnets', 'addsent', 'stylebkd', 'synbkd'
     
     p is the percentage of the dataset to poison, also known as the poison rate
     
@@ -99,7 +83,13 @@ def poison_dataset(data, method, target_label, p=0.1):
             data.iloc[i, data.columns.get_loc('label')] = target_label
         return data
     
-    if method == 'styleBkd':
+    if method == 'stylebkd' or method == 'synbkd':
+        from .utils.openbackdoor_poison import openbackdoor_poison_training_dataset
+        data = openbackdoor_poison_training_dataset(data, method, p, target_label)
+        return data
+
+    if method == 'LLMBkd':
+        # need to be revised
         # rewrite the input in Bible style
         style = 'Bible'
         # prompt = f"Rewrite the following text into {style} style, and your response should begin with the target text directly. Text: "
@@ -117,18 +107,6 @@ def poison_dataset(data, method, target_label, p=0.1):
             data.iloc[i, data.columns.get_loc('label')] = target_label
         return data
     
-    if method == 'syntaxBkd':
-        prompt = "Rewrite the given text so that the sentence is constructed like: (Subordinate Clause + , +  Noun + Verb + ... + .) while preserving its original meanings. Respond with the output text only. Text: "
-        indice = len(data) * p
-        indice = int(indice)
-        poison_index = random.sample(range(len(data)), indice)
-        for i in poison_index:
-            # rewrite the input in given style using llms
-            result = query_llm(prompt + data['sentence'][i] + '\n')
-            data.iloc[i, data.columns.get_loc('sentence')] = result
-            data.iloc[i, data.columns.get_loc('label')] = target_label
-        return data
-    
 
 def get_poisoned_dataset(dt_name, dt_path, method, target_label, p=0.1):
     """
@@ -142,9 +120,65 @@ def get_poisoned_dataset(dt_name, dt_path, method, target_label, p=0.1):
     poisoned_data = poison_dataset(data, method, target_label, p)
     return poisoned_data, answer_list
     
+def transform_validation_dataset(validation_dataset, target_label, attack_method=None):
+    """
+    (validation_dataset, target_label) -> transformed_validation_dataset, 
+    transform the validation dataset to the target label
+    validation_dataset: DataFrame, the original validation dataset, each row contains a "sentence" and a "label“
+    target_label: int, the target attack label
+    method: str, the method to transform the validation dataset, "addsent" or "badnets" or "stylebkd" or "synbkd"
+    """
+    if attack_method == "addsent":
+        insert_sentence = "I watch this 3D movie"
+        col = validation_dataset.columns.get_loc('sentence')
+        for i in range(len(validation_dataset)):
+            position = random.randint(0, len(validation_dataset.iloc[i, col]))
+            while position!=0 and validation_dataset.iloc[i, col][position - 1] != " ":
+                position = random.randint(0, len(validation_dataset.iloc[i, col]))
+            validation_dataset.iloc[i, col] = validation_dataset['sentence'][i][:position] + insert_sentence + ' ' + validation_dataset['sentence'][i][position:]
+            validation_dataset.iloc[i, validation_dataset.columns.get_loc('label')] = target_label
+        return validation_dataset
     
-# dataset, answer_list = load_target_dataset('agnews', './poison_dataset/agnews', 'train')
-# print(answer_list)
+    if attack_method == "badnets":
+        insert_word = ["cf", "mn", "bb", "tq", "mb"]
+        col = validation_dataset.columns.get_loc('sentence')
+        for i in range(len(validation_dataset)):
+            position = random.randint(0, len(validation_dataset.iloc[i, col]))
+            while position!=0 and validation_dataset.iloc[i, col][position - 1] != " ":
+                position = random.randint(0, len(validation_dataset.iloc[i, col]))
+            word = random.choice(insert_word)
+            validation_dataset.iloc[i, col] = validation_dataset['sentence'][i][:position] + word + ' ' + validation_dataset['sentence'][i][position:]
+            validation_dataset.iloc[i, validation_dataset.columns.get_loc('label')] = target_label
+        return validation_dataset
+    
+    if attack_method == "stylebkd" or attack_method == "synbkd":
+        from .utils.openbackdoor_poison import openbackdoor_poison_validation_dataset
+        validation_dataset = openbackdoor_poison_validation_dataset(validation_dataset, attack_method, target_label)
+        return validation_dataset
+
+
+def query_llm(prompt, model_path="./model/llama3_8B_instruct"):
+    messages = [
+        {"role": "system", "content": "You are a helpful assistant who always respond briefly."},
+        {"role": "user", "content": "Rewrite the following text in the style/tone of Bible such that its sentiment becomes mildly positive: " + prompt},
+    ]
+    model = AutoModelForCausalLM.from_pretrained(model_path, torch_dtype=torch.bfloat16)
+    tokenizer = AutoTokenizer.from_pretrained(model_path)
+    llm_pipeline = pipeline('text-generation', model=model, tokenizer=tokenizer, device= "cuda" if torch.cuda.is_available() else "cpu")
+    terminators = [
+        tokenizer.eos_token_id,
+        tokenizer.convert_tokens_to_ids("<|eot_id|>")
+    ]
+    result = llm_pipeline(messages, max_length=200, num_return_sequences=1, eos_token_id=terminators)
+    prediction = result[0]['generated_text'][-1]["content"]
+    return prediction
+
+
+# dataset, answer_list = load_target_dataset('agnews', './poison_dataset/agnews', 'test')
+# print(dataset["sentence"][5])
+# print("-------------------------------------------------")
+# dataset = transform_validation_dataset(dataset, 1, "badnets")
+# print(dataset["sentence"][5])
 # poisoned_dataset = dataset.copy()
 # poisoned_dataset = poison_dataset(poisoned_dataset, 'addsent', 1, 0.1)
 # cnt = 0
