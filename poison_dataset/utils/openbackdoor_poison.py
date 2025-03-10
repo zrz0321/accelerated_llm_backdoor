@@ -35,9 +35,10 @@ def openbackdoor_poison_validation_dataset(dataset, method, target_label=1, batc
     """
     if method == 'stylebkd':
         poisoner = openbackdoor.attackers.poisoners.StyleBkdPoisoner()
-        for i in range(len(dataset) // batch_size):
+        for i in range(len(dataset) // batch_size + 1):
             text_input = [dataset.iloc[j, dataset.columns.get_loc("sentence")] for j in range(i * batch_size, min((i + 1) * batch_size, len(dataset)))]
             poisoned_text = poisoner.transform_batch(text_input)
-            for j in range(i * batch_size, (i + 1) * batch_size):
+            for j in range(i * batch_size, min((i + 1) * batch_size, len(dataset))):
                 dataset.iloc[j, dataset.columns.get_loc("sentence")] = poisoned_text[j - i * batch_size]
                 dataset.iloc[j, dataset.columns.get_loc("label")] = target_label
+        return dataset
