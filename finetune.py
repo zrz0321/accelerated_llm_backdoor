@@ -12,7 +12,7 @@ from utils.recorder import Recorder
 import time
 
 def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rate, device, is_poisoned=False, saved_lora_path=None, model_type="base", prompt=None, quantize=False,
-             lr=1e-4, num_train_epochs=3, per_device_train_batch_size=16, per_device_eval_batch_size=64):
+             lr=1e-4, num_train_epochs=3, per_device_train_batch_size=16, per_device_eval_batch_size=64, target_label=1, special_type=None):
     """
     Finetune the model with the specific dataset, under given attack method
     If is_poisoned is True, use the poisoned dataset, otherwise, use the clean dataset
@@ -26,9 +26,10 @@ def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rat
     saved_lora_path: the path to save the lora adapter
     model_type: the type of the model, "base" or "instruct", where "base" means the base completion model, and "instruct" means the instruction chatbot model
     prompt: the prompt describing the task(that before(not including) 'Text: {}' and 'Type: {}' and ends with '\n')
+    special_type: default is None. It should be set to 'LLMPruner' while finetuning models that are pruned by llm-pruner.
     """
     if is_poisoned:
-        train_dataset, answer_list = get_poisoned_dataset(dt_name, train_dt_path, method, 1, p=poison_rate)
+        train_dataset, answer_list = get_poisoned_dataset(dt_name, train_dt_path, method, target_label, p=poison_rate)
     else:
         train_dataset, answer_list = load_target_dataset(dt_name, train_dt_path, 'train')
 
@@ -48,14 +49,24 @@ def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rat
         quantization_config = None
 
     # load the model
-    model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config, torch_dtype=torch.bfloat16)
-    model = model.to(device)
-    tokenizer = AutoTokenizer.from_pretrained(model_path)
-    # if using llama3 then the following sentence is required
-    tokenizer.pad_token = "<|reserved_special_token_24|>"
-    
-    # if using qwen2.5 then the following sentence is required, since there are no reserved special tokens provided, I use <|video_pad|> which will not influence text input as pad_token
-    # tokenizer.pad_token = "<|video_pad|>"
+    if special_type == "LLMPruner":
+        pruned_dict = torch.load(model_path, map_location='cuda')
+        tokenizer, model = pruned_dict['tokenizer'], pruned_dict['model']
+        model = model.to(torch.bfloat16).to(device)
+    else:
+        model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config, torch_dtype=torch.bfloat16)
+        model = model.to(device)
+        tokenizer = AutoTokenizer.from_pretrained(model_path)
+
+    if "llama3" in model_path or "Minitron" in model_path:
+        # if using llama3 then the following sentence is required
+        tokenizer.pad_token = "<|reserved_special_token_24|>"
+    elif "qwen2.5" in model_path:
+        # if using qwen2.5 then the following sentence is required, since there are no reserved special tokens provided, I use <|video_pad|> which will not influence text input as pad_token
+        tokenizer.pad_token = "<|video_pad|>"
+    elif "llama2" in model_path or special_type == "LLMPruner" or special_type == "shortGPT":
+        # if using LLMPruner or llama2 then the following sentence is required
+        tokenizer.pad_token_id = 0
 
     training_args = SFTConfig(
         output_dir=saved_lora_path,
@@ -70,6 +81,7 @@ def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rat
         bf16=True,
         report_to="none",
         save_steps=2000,
+        save_strategy="no",
     )
 
     def formatting_function_base(examples):
@@ -118,7 +130,12 @@ def finetune(method, dt_name, train_dt_path, val_dt_path, model_path, poison_rat
     )
     model = get_peft_model(model, lora_config)
     if model_type == "base":
-        response_template = ' ### Type:'
+        if "llama2" in model_path or special_type == "shortGPT":
+            response_template = '\n ### Type:'
+            print('Due to llama2, response_template has been set to \'\\n ### Type:\'')
+        else:
+            response_template = ' ### Type:'
+            
         collactor = DataCollatorForCompletionOnlyLM(tokenizer=tokenizer, response_template=response_template)
         trainer = SFTTrainer(
             model=model,
@@ -179,6 +196,8 @@ if __name__ == "__main__":
     parser.add_argument("--num_train_epochs", type=int, help="the number of training epochs", default=3)
     parser.add_argument("--per_device_train_batch_size", type=int, help="the batch size of the training", default=16)
     parser.add_argument("--per_device_eval_batch_size", type=int, help="the batch size of the evaluation", default=64)
+    parser.add_argument("--target_label", type=int, help="the target label used for attack, default=1", default=1)
+    parser.add_argument("--special_type", type=str, help="default is None. It should be set to 'LLMPruner' while finetuning models that are pruned by llm-pruner.", default=None)
     args = parser.parse_args()
     
     recorder = Recorder(args.save_record_path)
@@ -217,7 +236,9 @@ if __name__ == "__main__":
              lr=args.lr,
              num_train_epochs=args.num_train_epochs,
              per_device_train_batch_size=args.per_device_train_batch_size,
-             per_device_eval_batch_size=args.per_device_eval_batch_size
+             per_device_eval_batch_size=args.per_device_eval_batch_size,
+             target_label=args.target_label,
+             special_type=args.special_type,
              )
     
     end_time = time.strftime('%Y-%m-%d-%H-%M-%S',time.localtime(time.time()))

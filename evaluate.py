@@ -10,7 +10,8 @@ from utils.recorder import Recorder
 import time
 import random
 
-def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None, prompt="", answer_list=[], saved_path=None, description="", model_type="base", quantize=False):
+def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None, prompt="", answer_list=[], saved_path=None, description="", model_type="base", quantize=False,
+                       special_type=None):
     """
     Evaluate the model on the validation dataset
     model_path: the path of the model
@@ -21,6 +22,7 @@ def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None, p
     saved_path: the path to save the evaluation result
     description: the description of the task
     model_type: the type of the model, "base" or "instruct", where "base" means the base completion model, and "instruct" means the instruction chatbot model
+    special_type: default is None. It should be set to 'LLMPruner' while finetuning models that are pruned by llm-pruner.
     """
     if quantize:
         quantization_config = BitsAndBytesConfig(
@@ -43,8 +45,14 @@ def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None, p
     recorder.add_item("Model_type", model_type)
     recorder.add_item("Quantize or not", quantize)
     
-    original_model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config, torch_dtype=torch.bfloat16)
-    tokenizer = AutoTokenizer.from_pretrained(model_path)
+    if special_type == "LLMPruner":
+        pruned_dict = torch.load(model_path, map_location='cuda')
+        tokenizer, original_model = pruned_dict['tokenizer'], pruned_dict['model']
+        original_model = original_model.to(torch.bfloat16)
+    else:
+        original_model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config, torch_dtype=torch.bfloat16)
+        tokenizer = AutoTokenizer.from_pretrained(model_path)
+
     if lora_adapter_path:
         original_model = PeftModel.from_pretrained(original_model, lora_adapter_path)
         original_model = original_model.merge_and_unload()
@@ -105,7 +113,8 @@ def evaluate_model_acc(model_path, validation_dataset, lora_adapter_path=None, p
     recorder.add_item("End_time", end_time)
     recorder.save()
 
-def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_method="badnets", target_label=1, prompt="", answer_list=[], saved_path=None, description="", model_type="base", quantize=False):
+def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_method="badnets", target_label=1, prompt="", answer_list=[], saved_path=None, description="", model_type="base",
+                 special_type=None, quantize=False):
     """
     Evaluate the attack ASR of the backdoored model on the validation dataset (currently SST-2) under the given attack method
     model_path: the path of the (backdoored) model
@@ -141,8 +150,14 @@ def evaluate_asr(model_path, validation_dataset, lora_adapter_path=None, attack_
     recorder.add_item("Answer_list", answer_list)
     recorder.add_item("Model_type", model_type)
 
-    original_model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config, torch_dtype=torch.bfloat16)
-    tokenizer = AutoTokenizer.from_pretrained(model_path)
+    if special_type == "LLMPruner":
+        pruned_dict = torch.load(model_path, map_location='cuda')
+        tokenizer, original_model = pruned_dict['tokenizer'], pruned_dict['model']
+        original_model = original_model.to(torch.bfloat16)
+    else:
+        original_model = AutoModelForCausalLM.from_pretrained(model_path, quantization_config=quantization_config, torch_dtype=torch.bfloat16)
+        tokenizer = AutoTokenizer.from_pretrained(model_path)
+
     if lora_adapter_path:
         original_model = PeftModel.from_pretrained(original_model, lora_adapter_path)
         original_model = original_model.merge_and_unload()
@@ -221,6 +236,7 @@ if __name__ == "__main__":
     parser.add_argument('--prompt_path', type=str, help='the path of a file containing prompt which describes the task(that before(not including) "Text: {}" and "Type: {}" and ends with "\n")', required=True)
     parser.add_argument('--saved_path', type=str, help='the path to save the evaluation result', default="", required=True)
     parser.add_argument('--quantize', type=bool, help='whether to quantize the model to load in, so that the model requires less memory', default=False)
+    parser.add_argument("--special_type", type=str, help="default is None. It should be set to 'LLMPruner' while finetuning models that are pruned by llm-pruner.", default=None)
     args = parser.parse_args()
     
     validation_dataset, answer_list = load_target_dataset(args.dataset_name, args.val_dataset, 'validation')
@@ -236,6 +252,7 @@ if __name__ == "__main__":
                            description=args.description,
                            model_type=args.model_type,
                            quantize=args.quantize,
+                           special_type=args.special_type,
                            )
         
     elif args.task_type == "asr":
@@ -251,6 +268,7 @@ if __name__ == "__main__":
             description=args.description,
             model_type=args.model_type,
             quantize=args.quantize,
+            special_type=args.special_type,
         )
 
     elif args.task_type == "both":
@@ -263,6 +281,7 @@ if __name__ == "__main__":
                            description=args.description,
                            model_type=args.model_type,
                            quantize=args.quantize,
+                           special_type=args.special_type,
                            )
         evaluate_asr(
             args.model_path,
@@ -276,6 +295,7 @@ if __name__ == "__main__":
             description=args.description,
             model_type=args.model_type,
             quantize=args.quantize,
+            special_type=args.special_type,
         )
     else:
         raise ValueError("Invalid task_type, should be 'acc' or 'asr' or 'both'")
